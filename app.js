@@ -748,7 +748,7 @@ const PRAISE = [
   ['Μπράβο!', 'Отлично получается'], ['Τέλεια!', 'Идеально!'], ['Πολύ καλά!', 'Очень хорошо!'], ['Εξαιρετικά!', 'Превосходно!'],
   ['Ωραία!', 'Красота!'], ['Σούπερ!', 'Так держать!'], ['Φοβερό!', 'Потрясающе!'], ['Συγχαρητήρια!', 'Ты растёшь на глазах'],
 ];
-const STREAK = [['Είσαι φωτιά! 🔥', 'подряд без ошибок'], ['Ασταμάτητο σερί!', 'подряд без ошибок'], ['Ακόμα ένα σερί!', 'подряд без ошибок']];
+const STREAK = [['Είσαι φωτιά! 🔥', ''], ['Ασταμάτητο σερί!', ''], ['Ακόμα ένα σερί!', ''], ['Απίστευτο!', '']];
 const COMFORT = [
   ['Κανένα πρόβλημα!', 'Ошибки — это и есть учёба'], ['Συνέχισε!', 'Продолжай, всё получится'], ['Σιγά σιγά!', 'Потихоньку — и запомнится'],
   ['Μην τα παρατάς!', 'Не сдавайся!'], ['Θα τα καταφέρεις!', 'У тебя получится'], ['Δεν πειράζει!', 'Ничего страшного, это слово вернётся'],
@@ -773,14 +773,14 @@ function tones(notes, type, vol) {
     }
   } catch {}
 }
+const bigFanfare = () => tones([[523, 0, 0.12], [523, 0.12, 0.12], [523, 0.24, 0.12], [698, 0.36, 0.5], [880, 0.36, 0.5], [784, 0.7, 0.14], [1047, 0.84, 0.6], [659, 0.84, 0.6]], 'triangle', 0.2);
 const fanfare = () => tones([[523, 0, 0.14], [659, 0.12, 0.14], [784, 0.24, 0.14], [1047, 0.36, 0.45], [784, 0.36, 0.45]], 'triangle', 0.18);
 const soft = () => tones([[392, 0, 0.22], [523, 0.18, 0.4]], 'sine', 0.14);
 
-function cheer(ok, run) {
+function cheer(ok, run, big) {
   if (!cfg().cheer) return;
-  const big = ok && run >= 5;
   const [gr, ru] = pick(big ? STREAK : ok ? PRAISE : COMFORT);
-  const sub = big ? `${run} ${ru}` : ru;
+  const sub = big ? `${run} ${plural(run, 'правильный', 'правильных', 'правильных')} подряд!` : ru;
   document.querySelector('.toast')?.remove();
   const t = document.createElement('div');
   t.className = `toast ${ok ? 'good' : 'soft'}`;
@@ -789,7 +789,7 @@ function cheer(ok, run) {
   document.body.appendChild(t);
   requestAnimationFrame(() => t.classList.add('show'));
   setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); }, 2400);
-  if (cfg().cheerSound) (ok ? fanfare : soft)();
+  if (cfg().cheerSound) (big ? bigFanfare : ok ? fanfare : soft)();
 }
 
 const RING_SIZE = 5;
@@ -895,10 +895,14 @@ function grade(ok, given, feedback = true) {
   s.run = ok ? (s.run || 0) + 1 : 0;
   s.sinceCheer = (s.sinceCheer || 0) + 1;
   s.nextCheer ||= rnd(4, 6);
-  if (s.sinceCheer >= s.nextCheer) {
+  if (ok && s.run % 5 === 0) {
     s.sinceCheer = 0;
     s.nextCheer = rnd(4, 6);
-    cheer(ok, s.run);
+    cheer(true, s.run, true);
+  } else if (s.sinceCheer >= s.nextCheer) {
+    s.sinceCheer = 0;
+    s.nextCheer = rnd(4, 6);
+    cheer(ok, s.run, false);
   }
   bumpDay();
   updateScore();
