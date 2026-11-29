@@ -236,3 +236,21 @@ table.fwref td:first-child { width: 32%; }
 .toast span { font-size: 14px; color: var(--muted); }
 @keyframes pop { 0% { transform: scale(.3) rotate(-20deg); } 60% { transform: scale(1.25) rotate(8deg); } 100% { transform: scale(1) rotate(0); } }
 .range input.step { width: 90px; }
+.celebrate { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(0,0,0,.45); opacity: 0; transition: opacity .35s; overflow: hidden; }
+.celebrate.show { opacity: 1; }
+.confetti i { position: absolute; top: -20px; width: 9px; height: 14px; border-radius: 2px; animation: fall linear forwards; }
+@keyframes fall { to { top: 110%; transform: rotate(720deg) translateX(40px); } }
+.ccard { position: relative; width: min(320px, calc(100% - 40px)); padding: 26px 20px 18px; border-radius: 24px; text-align: center; color: #fff; box-shadow: 0 20px 60px rgba(0,0,0,.4); transform: scale(.6) translateY(30px); transition: transform .5s cubic-bezier(.2,1.6,.4,1); }
+.celebrate.show .ccard { transform: scale(1) translateY(0); }
+.celebrate.fire .ccard { background: linear-gradient(160deg, #ff9a3c, #e8452c 60%, #b3261e); }
+.celebrate.gold .ccard { background: linear-gradient(160deg, #ffd65a, #f0a500 60%, #b87700); }
+.celebrate.sky .ccard { background: linear-gradient(160deg, #7f7bff, #4b5ee8 60%, #2c2f9e); }
+.celebrate.sea .ccard { background: linear-gradient(160deg, #3fd1c4, #1f8fb3 60%, #155c8a); }
+.celebrate.sun .ccard { background: linear-gradient(160deg, #ffb6c1, #ff7a59 60%, #d9480f); }
+.cicon { font-size: 64px; line-height: 1; animation: pop .7s ease-out, bob 1.6s ease-in-out .7s infinite; }
+@keyframes bob { 50% { transform: translateY(-6px) scale(1.05); } }
+.cnum { font-size: 72px; font-weight: 800; line-height: 1; margin-top: 8px; text-shadow: 0 3px 0 rgba(0,0,0,.15); }
+.cdays { font-size: 16px; opacity: .9; margin-bottom: 10px; }
+.ccard h3 { color: #fff; font-size: 22px; margin: 6px 0 2px; }
+.ccard p { margin: 0 0 12px; font-size: 18px; opacity: .95; }
+.ccard small { opacity: .75; font-size: 12px; }

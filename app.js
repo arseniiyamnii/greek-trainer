@@ -31,7 +31,7 @@ function save(key, val) {
   try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
 }
 
-const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true }, load('gt.settings', {}));
+const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true, toastSec: 5 }, load('gt.settings', {}));
 const stats = load('gt.stats', {});
 const items = load('gt.items', {});
 const modeOpts = load('gt.opts', {});
@@ -533,18 +533,26 @@ for (const m of MODES) {
 save('gt.items', items);
 
 const days = load('gt.days', {});
-const DAY_GOAL = 20;
+const MIN_GOAL = 10;
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+function dayGoal(d = new Date()) {
+  const x = new Date(d);
+  let sum = 0;
+  for (let i = 0; i < 7; i++) { x.setDate(x.getDate() - 1); sum += days[dayKey(x)] || 0; }
+  return Math.max(MIN_GOAL, Math.ceil((0.75 * sum) / 7));
+}
 function bumpDay() {
   const k = dayKey();
+  const goal = dayGoal();
   days[k] = (days[k] || 0) + 1;
   save('gt.days', days);
+  return days[k] === goal;
 }
 function streak() {
   const d = new Date();
-  if ((days[dayKey(d)] || 0) < DAY_GOAL) d.setDate(d.getDate() - 1);
+  if ((days[dayKey(d)] || 0) < dayGoal(d)) d.setDate(d.getDate() - 1);
   let n = 0;
-  while ((days[dayKey(d)] || 0) >= DAY_GOAL) { n++; d.setDate(d.getDate() - 1); }
+  while ((days[dayKey(d)] || 0) >= dayGoal(d)) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
 const plural = (n, a, b, c) => (n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? b : c);
@@ -572,7 +580,7 @@ function overallHtml() {
   return `<div class="overall">
     <div class="ovtop"><b>Язык пройден на ${pctS}</b><span>🔥 ${st} ${plural(st, 'день', 'дня', 'дней')} подряд</span></div>
     <div class="bar"><i style="width:${(total * 100).toFixed(1)}%"></i></div>
-    <div class="ovday">Сегодня: ${today} из ${DAY_GOAL} ответов${today >= DAY_GOAL ? ' ✓' : ''}</div>
+    <div class="ovday">Сегодня: ${today} из ${dayGoal()} ответов${today >= dayGoal() ? ' ✓ стрик продлён' : ''}</div>
   </div>`;
 }
 
@@ -660,7 +668,7 @@ function renderHome() {
     <section><h2>${g}</h2><div class="tiles">
       ${MODES.filter(m => m.group === g).map(m => `
         <a class="tile" href="#/mode/${m.id}"><b>${m.title}</b><span>${m.sub}</span><i>${progressText(m, optsFor(m))}${pct(m.id)}</i></a>`).join('')}
-    </div></section>`).join('') + `<p class="hint center">«Выучено» — ответил правильно два раза подряд. В «Числах» — каждая цифра в каждом разряде три раза подряд.<br>«Язык пройден» — взвешенно: служебные слова ≈ 60%, числа 20%, время и даты 10%, алфавит 8%. Всё на полном уровне: числа до 10 млн на слух и при чтении, служебные слова уровня «всё». День засчитывается после ${DAY_GOAL} ответов.</p>`;
+    </div></section>`).join('') + `<p class="hint center">«Выучено» — ответил правильно два раза подряд. В «Числах» — каждая цифра в каждом разряде три раза подряд.<br>«Язык пройден» — взвешенно: служебные слова ≈ 60%, числа 20%, время и даты 10%, алфавит 8%. Всё на полном уровне: числа до 10 млн на слух и при чтении, служебные слова уровня «всё». Стрик продлевается, если за день дал не меньше 75% от среднего числа ответов за прошлые 7 дней (минимум ${MIN_GOAL}).</p>`;
 }
 
 let session = null;
@@ -808,6 +816,32 @@ const bigFanfare = () => tones([[523, 0, 0.12], [523, 0.12, 0.12], [523, 0.24, 0
 const fanfare = () => tones([[523, 0, 0.14], [659, 0.12, 0.14], [784, 0.24, 0.14], [1047, 0.36, 0.45], [784, 0.36, 0.45]], 'triangle', 0.18);
 const soft = () => tones([[392, 0, 0.22], [523, 0.18, 0.4]], 'sine', 0.14);
 
+const CELEBRATE = [
+  { cls: 'fire', icon: '🔥', title: 'Стрик продлён!', gr: 'Μπράβο σου!' },
+  { cls: 'gold', icon: '🏆', title: 'Цель дня выполнена!', gr: 'Τα κατάφερες!' },
+  { cls: 'sky', icon: '🚀', title: 'Ещё один день в копилку!', gr: 'Πάμε δυνατά!' },
+  { cls: 'sea', icon: '🌊', title: 'Сегодняшний день засчитан!', gr: 'Καλή συνέχεια!' },
+  { cls: 'sun', icon: '☀️', title: 'Есть дневная норма!', gr: 'Εξαιρετική δουλειά!' },
+];
+function celebrate(force) {
+  if (!cfg().cheer && !force) return;
+  const st = streak(), c = pick(CELEBRATE);
+  document.querySelector('.celebrate')?.remove();
+  const el = document.createElement('div');
+  el.className = `celebrate ${c.cls}`;
+  const bits = Array.from({ length: 40 }, () => `<i style="left:${rnd(0, 100)}%;animation-delay:${(Math.random() * 0.8).toFixed(2)}s;animation-duration:${(1.8 + Math.random() * 1.6).toFixed(2)}s;background:hsl(${rnd(0, 360)} 85% 60%);transform:rotate(${rnd(0, 360)}deg)"></i>`).join('');
+  el.innerHTML = `<div class="confetti">${bits}</div>
+    <div class="ccard"><div class="cicon">${c.icon}</div>
+      <div class="cnum">${st}</div><div class="cdays">${plural(st, 'день', 'дня', 'дней')} подряд</div>
+      <h3>${c.title}</h3><p class="greek">${c.gr}</p>
+      <small>Сегодня ${days[dayKey()] || 0} ответов · нажми, чтобы закрыть</small></div>`;
+  el.addEventListener('click', () => el.remove());
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 500); }, cfg().toastSec * 2000);
+  if (cfg().cheerSound || force) bigFanfare();
+}
+
 function cheer(ok, run, big) {
   if (!cfg().cheer) return;
   const [gr, ru] = pick(big ? STREAK : ok ? PRAISE : COMFORT);
@@ -819,7 +853,7 @@ function cheer(ok, run, big) {
   t.addEventListener('click', () => t.remove());
   document.body.appendChild(t);
   requestAnimationFrame(() => t.classList.add('show'));
-  setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); }, 2400);
+  setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); }, cfg().toastSec * 1000);
   if (cfg().cheerSound) (big ? bigFanfare : ok ? fanfare : soft)();
 }
 
@@ -923,10 +957,15 @@ function grade(ok, given, feedback = true) {
   if (ok) st.ok++;
   save('gt.stats', stats);
   recordItem(s.mode, s.opts, q, ok, given, cheated);
+  const reached = bumpDay();
   s.run = ok ? (s.run || 0) + 1 : 0;
   s.sinceCheer = (s.sinceCheer || 0) + 1;
   s.nextCheer ||= rnd(4, 6);
-  if (ok && s.run % 5 === 0) {
+  if (reached) {
+    s.sinceCheer = 0;
+    s.nextCheer = rnd(4, 6);
+    celebrate();
+  } else if (ok && s.run % 5 === 0) {
     s.sinceCheer = 0;
     s.nextCheer = rnd(4, 6);
     cheer(true, s.run, true);
@@ -935,7 +974,6 @@ function grade(ok, given, feedback = true) {
     s.nextCheer = rnd(4, 6);
     cheer(ok, s.run, false);
   }
-  bumpDay();
   updateScore();
   if (feedback) showFeedback(raw, given, cheated);
 }
@@ -1072,6 +1110,10 @@ function renderSettings(modeId) {
       <p class="hint">Ошибка встаёт в круг из ${RING_SIZE} заданий и повторяется каждые ${RING_SIZE} вопросов, пока не ответишь правильно ${RING_HITS} раза подряд. Если галочка снята — повторяется та же фраза; если стоит — то же слово в другом примере (где примеры есть).</p>
       <label class="row"><input type="checkbox" id="cheer" ${c.cheer ? 'checked' : ''}> Подбадривать каждые 4–6 ответов${mark('cheer')}</label>
       <label class="row"><input type="checkbox" id="cheerSound" ${c.cheerSound ? 'checked' : ''}> Звуки и фанфары${mark('cheerSound')}</label>
+      <label>Сколько держатся таблички: <b id="toastV">${c.toastSec} с</b>${mark('toastSec')}
+        <input type="range" id="toastSec" min="1" max="15" step="1" value="${c.toastSec}">
+      </label>
+      ${mode ? '' : '<button class="wide ghost2" id="testCeleb">🎉 Показать праздник стрика</button>'}
       <label>Задержка перед следующим (считается от ответа): <b id="delayV">${c.autoNextDelay.toFixed(1)} с</b>${mark('autoNextDelay')}
         <input type="range" id="delay" min="0" max="5" step="0.1" value="${c.autoNextDelay}">
       </label>
@@ -1099,6 +1141,8 @@ function renderSettings(modeId) {
   $('#waitSpeech').onchange = e => set('waitSpeech', e.target.checked);
   $('#varyRepeat').onchange = e => set('varyRepeat', e.target.checked);
   $('#cheer').onchange = e => set('cheer', e.target.checked);
+  $('#toastSec').oninput = e => { set('toastSec', +e.target.value); $('#toastV').textContent = `${e.target.value} с`; };
+  if (!mode) $('#testCeleb').onclick = () => celebrate(true);
   $('#cheerSound').onchange = e => { set('cheerSound', e.target.checked); if (e.target.checked) fanfare(); };
   $('#test').onclick = () => {
     const d = $('#diag');
