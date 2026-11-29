@@ -533,6 +533,7 @@ for (const m of MODES) {
 save('gt.items', items);
 
 const days = load('gt.days', {});
+const cheerState = Object.assign({ run: 0, since: 0, next: 0 }, load('gt.cheer', {}));
 const MIN_GOAL = 10;
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 function dayGoal(d = new Date()) {
@@ -958,22 +959,24 @@ function grade(ok, given, feedback = true) {
   save('gt.stats', stats);
   recordItem(s.mode, s.opts, q, ok, given, cheated);
   const reached = bumpDay();
-  s.run = ok ? (s.run || 0) + 1 : 0;
-  s.sinceCheer = (s.sinceCheer || 0) + 1;
-  s.nextCheer ||= rnd(4, 6);
+  cheerState.run = ok ? cheerState.run + 1 : 0;
+  s.run = cheerState.run;
+  cheerState.since++;
+  cheerState.next ||= rnd(4, 6);
   if (reached) {
-    s.sinceCheer = 0;
-    s.nextCheer = rnd(4, 6);
+    cheerState.since = 0;
+    cheerState.next = rnd(4, 6);
     celebrate();
   } else if (ok && s.run % 5 === 0) {
-    s.sinceCheer = 0;
-    s.nextCheer = rnd(4, 6);
+    cheerState.since = 0;
+    cheerState.next = rnd(4, 6);
     cheer(true, s.run, true);
-  } else if (s.sinceCheer >= s.nextCheer) {
-    s.sinceCheer = 0;
-    s.nextCheer = rnd(4, 6);
+  } else if (cheerState.since >= cheerState.next) {
+    cheerState.since = 0;
+    cheerState.next = rnd(4, 6);
     cheer(ok, s.run, false);
   }
+  save('gt.cheer', cheerState);
   updateScore();
   if (feedback) showFeedback(raw, given, cheated);
 }
