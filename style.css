@@ -254,3 +254,18 @@ table.fwref td:first-child { width: 32%; }
 .ccard h3 { color: #fff; font-size: 22px; margin: 6px 0 2px; }
 .ccard p { margin: 0 0 12px; font-size: 18px; opacity: .95; }
 .ccard small { opacity: .75; font-size: 12px; }
+table.typ td.hlh { color: var(--accent); font-weight: 700; background: var(--accent-soft); }
+table.typ td.dim { color: var(--muted); }
+table.typ td.okc { background: var(--ok-soft); }
+table.typ td.badc { background: var(--bad-soft); }
+table.typ td small { font-size: 11px; color: var(--muted); }
+.typf input { font-size: 19px; }
+.pickbtn { padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 14px; text-align: left; }
+.modal { position: fixed; inset: 0; z-index: 15; background: rgba(0,0,0,.45); display: grid; place-items: center; padding: 16px; }
+.mbox { width: min(420px, 100%); max-height: 85vh; overflow: auto; background: var(--surface); border-radius: var(--radius); padding: 16px; }
+.mbox h3 { margin: 0 0 10px; color: var(--text); font-size: 18px; }
+.mbox h4 { margin: 14px 0 6px; font-size: 13px; color: var(--muted); text-transform: uppercase; }
+.mbox label.row { display: flex; gap: 10px; align-items: center; padding: 6px 0; }
+.mbox label.row input { width: 20px; height: 20px; }
+.mbtns { display: flex; gap: 6px; }
+.mbtns button { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 14px; }

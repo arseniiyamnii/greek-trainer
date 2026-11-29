@@ -518,7 +518,7 @@ for (const m of MODES) if (!m.goals) m.goals = GOALS[m.id] || [{}];
 const WEIGHTS = {
   letters: 2, letterNames: 1, digraphs: 1, digraphSounds: 1, reading: 3,
   numbers: 20, time: 5, dates: 4, calendar: 1,
-  fwMean: 15, fwGreek: 12, fwListen: 8, fwGap: 12, fwTraps: 3, tblFill: 4, tblPick: 4, tblWhat: 4,
+  fwMean: 15, fwGreek: 12, fwListen: 8, fwGap: 12, fwTraps: 3, tblFill: 4, tblPick: 4, tblWhat: 4, tblType: 6,
 };
 
 for (const m of MODES) {
@@ -728,10 +728,8 @@ function renderExtra() {
   const { mode, opts } = session;
   if (!box || !mode.extra) return;
   box.innerHTML = mode.extra(opts);
-  const f = $('#rangeForm');
-  if (!f) return;
-  const apply = () => {
-    if (!mode.readExtra(opts)) return;
+  const apply = force => {
+    if (force !== true && !mode.readExtra(opts)) return;
     modeOpts[mode.id] = opts;
     save('gt.opts', modeOpts);
     session.ring = newRing();
@@ -739,6 +737,9 @@ function renderExtra() {
     renderExtra();
     nextQuestion();
   };
+  if (mode.bindExtra) mode.bindExtra(box, opts, () => apply(true));
+  const f = $('#rangeForm');
+  if (!f) return;
   f.addEventListener('submit', e => { e.preventDefault(); apply(); document.activeElement?.blur(); });
   f.querySelectorAll('input').forEach(i => i.addEventListener('change', apply));
 }
@@ -916,6 +917,20 @@ function renderQuestion() {
   $('#feedback').innerHTML = '';
   updateScore();
 
+  if (mode.kind === 'type') {
+    card.innerHTML = q.prompt;
+    ans.innerHTML = `<form class="inp typf"><input id="inp" lang="el" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="формы по порядку через пробел · пусто = не знаю"><button>Проверить</button></form><p class="err" id="kbd" hidden>Включи греческую раскладку клавиатуры (Ελληνικά)</p>`;
+    const f = $('form', ans), inp = $('#inp');
+    f.addEventListener('submit', e => {
+      e.preventDefault();
+      const v = inp.value.trim();
+      if (v && /[a-zа-яё]/i.test(v) && !/[α-ωά-ώ]/i.test(v)) { $('#kbd').hidden = false; return; }
+      if (!v) grade(false, null);
+      else { const ok = q.grade(v); grade(ok, ok ? '' : v); }
+    });
+    inp.focus();
+    return;
+  }
   const read = mode.kind === 'input' && session.opts.dir === 'read';
   if (mode.kind === 'input' && (listen || read)) {
     card.innerHTML = listen
@@ -991,7 +1006,7 @@ function showFeedback(ok, given, cheated = false) {
       ${head}
       <div class="ans">${esc(q.answer)}</div>
       ${greekText ? `<div class="gr greek">${esc(greekText)}</div>` : ''}
-      ${q.html || ''}
+      ${typeof q.html === 'function' ? q.html() : q.html || ''}
       ${q.say || q.sayAfter ? playButtons() : ''}
       ${ok === null
         ? `<div class="self"><button data-act="know">✓ Знал</button><button data-act="dontknow">✗ Не знал</button></div>`
