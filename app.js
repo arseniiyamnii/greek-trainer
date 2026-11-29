@@ -31,7 +31,7 @@ function save(key, val) {
   try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
 }
 
-const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false }, load('gt.settings', {}));
+const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true }, load('gt.settings', {}));
 const stats = load('gt.stats', {});
 const items = load('gt.items', {});
 const modeOpts = load('gt.opts', {});
@@ -744,6 +744,54 @@ function scheduleAutoNext() {
   }
 }
 
+const PRAISE = [
+  ['Μπράβο!', 'Отлично получается'], ['Τέλεια!', 'Идеально!'], ['Πολύ καλά!', 'Очень хорошо!'], ['Εξαιρετικά!', 'Превосходно!'],
+  ['Ωραία!', 'Красота!'], ['Σούπερ!', 'Так держать!'], ['Φοβερό!', 'Потрясающе!'], ['Συγχαρητήρια!', 'Ты растёшь на глазах'],
+];
+const STREAK = [['Είσαι φωτιά! 🔥', 'подряд без ошибок'], ['Ασταμάτητο σερί!', 'подряд без ошибок'], ['Ακόμα ένα σερί!', 'подряд без ошибок']];
+const COMFORT = [
+  ['Κανένα πρόβλημα!', 'Ошибки — это и есть учёба'], ['Συνέχισε!', 'Продолжай, всё получится'], ['Σιγά σιγά!', 'Потихоньку — и запомнится'],
+  ['Μην τα παρατάς!', 'Не сдавайся!'], ['Θα τα καταφέρεις!', 'У тебя получится'], ['Δεν πειράζει!', 'Ничего страшного, это слово вернётся'],
+  ['Υπομονή!', 'Терпение — и всё уляжется'], ['Κουράγιο!', 'Держись, ты молодец'],
+];
+let audioCtx = null;
+function tones(notes, type, vol) {
+  try {
+    audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const t0 = audioCtx.currentTime + 0.02;
+    for (const [f, at, dur] of notes) {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = type;
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0 + at);
+      g.gain.exponentialRampToValueAtTime(vol, t0 + at + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(t0 + at);
+      o.stop(t0 + at + dur + 0.05);
+    }
+  } catch {}
+}
+const fanfare = () => tones([[523, 0, 0.14], [659, 0.12, 0.14], [784, 0.24, 0.14], [1047, 0.36, 0.45], [784, 0.36, 0.45]], 'triangle', 0.18);
+const soft = () => tones([[392, 0, 0.22], [523, 0.18, 0.4]], 'sine', 0.14);
+
+function cheer(ok, run) {
+  if (!cfg().cheer) return;
+  const big = ok && run >= 5;
+  const [gr, ru] = pick(big ? STREAK : ok ? PRAISE : COMFORT);
+  const sub = big ? `${run} ${ru}` : ru;
+  document.querySelector('.toast')?.remove();
+  const t = document.createElement('div');
+  t.className = `toast ${ok ? 'good' : 'soft'}`;
+  t.innerHTML = `<div class="temoji">${big ? '🏆' : ok ? pick(['🎉', '⭐', '👏', '💪', '🌟']) : pick(['🤗', '🌱', '💙', '🙌'])}</div><div><b class="greek">${esc(gr)}</b><span>${esc(sub)}</span></div>`;
+  t.addEventListener('click', () => t.remove());
+  document.body.appendChild(t);
+  requestAnimationFrame(() => t.classList.add('show'));
+  setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); }, 2400);
+  if (cfg().cheerSound) (ok ? fanfare : soft)();
+}
+
 const RING_SIZE = 5;
 const RING_HITS = 3;
 const newRing = () => Array(RING_SIZE).fill(null);
@@ -844,6 +892,14 @@ function grade(ok, given, feedback = true) {
   if (ok) st.ok++;
   save('gt.stats', stats);
   recordItem(s.mode, s.opts, q, ok, given, cheated);
+  s.run = ok ? (s.run || 0) + 1 : 0;
+  s.sinceCheer = (s.sinceCheer || 0) + 1;
+  s.nextCheer ||= rnd(4, 6);
+  if (s.sinceCheer >= s.nextCheer) {
+    s.sinceCheer = 0;
+    s.nextCheer = rnd(4, 6);
+    cheer(ok, s.run);
+  }
   bumpDay();
   updateScore();
   if (feedback) showFeedback(raw, given, cheated);
@@ -979,6 +1035,8 @@ function renderSettings(modeId) {
       <label class="row"><input type="checkbox" id="waitSpeech" ${c.waitSpeech ? 'checked' : ''}> Не переключать, пока идёт озвучка${mark('waitSpeech')}</label>
       <label class="row"><input type="checkbox" id="varyRepeat" ${c.varyRepeat ? 'checked' : ''}> Новый пример при повторе ошибки${mark('varyRepeat')}</label>
       <p class="hint">Ошибка встаёт в круг из ${RING_SIZE} заданий и повторяется каждые ${RING_SIZE} вопросов, пока не ответишь правильно ${RING_HITS} раза подряд. Если галочка снята — повторяется та же фраза; если стоит — то же слово в другом примере (где примеры есть).</p>
+      <label class="row"><input type="checkbox" id="cheer" ${c.cheer ? 'checked' : ''}> Подбадривать каждые 4–6 ответов${mark('cheer')}</label>
+      <label class="row"><input type="checkbox" id="cheerSound" ${c.cheerSound ? 'checked' : ''}> Звуки и фанфары${mark('cheerSound')}</label>
       <label>Задержка перед следующим (считается от ответа): <b id="delayV">${c.autoNextDelay.toFixed(1)} с</b>${mark('autoNextDelay')}
         <input type="range" id="delay" min="0" max="5" step="0.1" value="${c.autoNextDelay}">
       </label>
@@ -1005,6 +1063,8 @@ function renderSettings(modeId) {
   $('#autoNext').onchange = e => set('autoNext', e.target.checked);
   $('#waitSpeech').onchange = e => set('waitSpeech', e.target.checked);
   $('#varyRepeat').onchange = e => set('varyRepeat', e.target.checked);
+  $('#cheer').onchange = e => set('cheer', e.target.checked);
+  $('#cheerSound').onchange = e => { set('cheerSound', e.target.checked); if (e.target.checked) fanfare(); };
   $('#test').onclick = () => {
     const d = $('#diag');
     const all = window.speechSynthesis ? speechSynthesis.getVoices() : [];
