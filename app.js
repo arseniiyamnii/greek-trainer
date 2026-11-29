@@ -1083,6 +1083,19 @@ document.addEventListener('keydown', e => {
   }
 });
 
+async function offlineStatus() {
+  const el = $('#offline');
+  if (!el) return;
+  try {
+    const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+    const keys = 'caches' in window ? await caches.keys() : [];
+    const c = keys.length ? await caches.open(keys[keys.length - 1]) : null;
+    const n = c ? (await c.keys()).length : 0;
+    const local = voices.filter(v => v.localService).length;
+    el.innerHTML = `${reg?.active && n >= 10 ? `✅ Приложение сохранено на устройстве (${n} файлов, ${esc(keys[keys.length - 1])}) — откроется без интернета.` : '⏳ Офлайн-копия ещё не готова — открой приложение один раз с интернетом.'}<br>${local ? `✅ Греческий голос установлен на устройстве — озвучка работает без интернета.` : voices.length ? '⚠️ Греческий голос только онлайн — без интернета озвучки не будет. Скачай голос: Настройки Android → Синтез речи → Google → Установить голосовые данные → Ελληνικά.' : ''}`;
+  } catch { el.textContent = ''; }
+}
+
 function renderSettings(modeId) {
   const mode = MODES.find(m => m.id === modeId);
   title.textContent = mode ? `Настройки: ${mode.title}` : 'Общие настройки';
@@ -1124,7 +1137,8 @@ function renderSettings(modeId) {
       <p class="hint" id="diag"></p>
       ${mode ? `<button class="wide ghost2" id="resetMode">Вернуть общие настройки</button>
         <a class="wide btnlink" href="#/mode/${mode.id}">К упражнению</a>` : `<button class="wide ghost" id="reset">Сбросить статистику</button>
-      <p class="hint">Установить как приложение: меню Chrome ⋮ → «Добавить на главный экран». После первой загрузки работает без интернета.</p>`}
+      <p class="hint">Установить как приложение: меню Chrome ⋮ → «Установить приложение» / «Добавить на главный экран». После первой загрузки работает без интернета.</p>
+      <p class="hint" id="offline">Проверяю офлайн-режим…</p>`}
     </section>`;
   const set = (k, v) => {
     if (mode) {
@@ -1147,6 +1161,7 @@ function renderSettings(modeId) {
   $('#toastSec').oninput = e => { set('toastSec', +e.target.value); $('#toastV').textContent = `${e.target.value} с`; };
   if (!mode) $('#testCeleb').onclick = () => celebrate(true);
   $('#cheerSound').onchange = e => { set('cheerSound', e.target.checked); if (e.target.checked) fanfare(); };
+  if (!mode) offlineStatus();
   $('#test').onclick = () => {
     const d = $('#diag');
     const all = window.speechSynthesis ? speechSynthesis.getVoices() : [];

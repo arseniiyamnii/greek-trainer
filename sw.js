@@ -1,4 +1,4 @@
-const CACHE = 'gt-v37';
+const CACHE = 'gt-v38';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'greek.js', 'data.js', 'fw.js', 'func.js', 'version.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -13,13 +13,21 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  e.respondWith(
-    fetch(e.request.url, { cache: 'no-cache' })
-      .then(r => {
+  e.respondWith((async () => {
+    const cached = await caches.match(e.request, { ignoreSearch: true });
+    const ctrl = new AbortController();
+    const net = fetch(e.request.url, { cache: 'no-cache', signal: ctrl.signal }).then(r => {
+      if (r.ok) {
         const copy = r.clone();
         caches.open(CACHE).then(c => c.put(e.request, copy));
-        return r;
-      })
-      .catch(() => caches.match(e.request, { ignoreSearch: true }))
-  );
+      }
+      return r;
+    });
+    if (!cached) return net;
+    const timer = new Promise(res => setTimeout(() => res(null), 2500));
+    const r = await Promise.race([net.catch(() => null), timer]);
+    if (r) return r;
+    net.catch(() => {});
+    return cached;
+  })());
 });
