@@ -28,11 +28,12 @@ for (const w of FW_WORDS) for (const s of w.syn || []) {
 const clash = (a, b) => a.id === b.id || a.el === b.el || SYN[a.id]?.has(b.id);
 
 const LVL = { key: 'lvl', label: 'Уровень', values: [['1', 'база'], ['2', 'база+'], ['3', 'всё']] };
-const CAT = { key: 'cat', label: 'Тема', values: [['all', 'все'], ...CATS.filter(([c]) => FW_WORDS.some(w => w.cat === c))] };
+const CAT = { key: 'cat', label: 'Тема', multi: true, values: [['all', 'все'], ...CATS.filter(([c]) => FW_WORDS.some(w => w.cat === c))] };
 const TBL = { key: 'tbl', label: 'Таблица', values: [['all', 'все'], ...FW_TABLES.map(t => [t.id, t.short || t.title])] };
 
 function wordPool(o) {
-  const inCat = FW_WORDS.filter(w => o.cat === 'all' || w.cat === o.cat);
+  const catOn = (o, c) => o.cat !== 'sel' || (o.catSel || []).includes(c);
+  const inCat = FW_WORDS.filter(w => catOn(o, w.cat));
   const byLvl = inCat.filter(w => w.lvl <= +o.lvl);
   return byLvl.length ? byLvl : inCat;
 }
@@ -68,7 +69,7 @@ function wordsRef(o) {
   return CATS.map(([c, name]) => {
     const list = FW_WORDS.filter(w => w.cat === c).sort((a, b) => a.lvl - b.lvl);
     if (!list.length) return '';
-    return `<details class="refsec" ${o && o.cat === c ? 'open' : ''}><summary>${name} <small>· ${list.length}</small></summary>${wordRows(list)}</details>`;
+    return `<details class="refsec" ${o && o.cat === 'sel' && (o.catSel || []).includes(c) ? 'open' : ''}><summary>${name} <small>· ${list.length}</small></summary>${wordRows(list)}</details>`;
   }).join('');
 }
 

@@ -555,7 +555,14 @@ function numbersCheat() {
 
 function optsFor(mode) {
   const o = { ...(modeOpts[mode.id] || {}) };
-  for (const op of mode.options || []) if (!op.values.some(v => v[0] === o[op.key])) o[op.key] = op.values[0][0];
+  for (const op of mode.options || []) {
+    if (op.multi) {
+      const valid = new Set(op.values.map(v => v[0]).filter(v => v !== 'all'));
+      if (valid.has(o[op.key])) { o[`${op.key}Sel`] = [o[op.key]]; o[op.key] = 'sel'; }
+      o[`${op.key}Sel`] = (Array.isArray(o[`${op.key}Sel`]) ? o[`${op.key}Sel`] : []).filter(v => valid.has(v));
+      if (o[op.key] !== 'sel' || !o[`${op.key}Sel`].length) o[op.key] = 'all';
+    } else if (!op.values.some(v => v[0] === o[op.key])) o[op.key] = op.values[0][0];
+  }
   for (const [k, v] of Object.entries(mode.defaults || {})) if (o[k] === undefined) o[k] = v;
   return o;
 }
@@ -636,7 +643,7 @@ function renderMode(mode) {
   session = restored || { mode, opts: optsFor(mode), ok: 0, total: 0, count: 0, ring: newRing(), slot: 0, seen: {}, q: null, done: false, answered: false };
   view.innerHTML = `
     <div class="opts">${(mode.options || []).map(op => `
-      <div class="seg" data-key="${op.key}">${op.values.map(([v, l]) => `<button data-v="${v}">${l}</button>`).join('')}</div>`).join('')}
+      <div class="seg" data-key="${op.key}" ${op.multi ? 'data-multi="1"' : ''}>${op.values.map(([v, l]) => `<button data-v="${v}">${l}</button>`).join('')}</div>`).join('')}
       <div id="extra"></div>
     </div>
     <div class="score"><span id="rep"></span><span id="progress"></span><a class="reflink" href="#/ref/${mode.id}">📖 Словарь</a></div>
@@ -648,7 +655,17 @@ function renderMode(mode) {
     seg.addEventListener('click', e => {
       const b = e.target.closest('button');
       if (!b) return;
-      session.opts[seg.dataset.key] = b.dataset.v;
+      const k = seg.dataset.key, o = session.opts, v = b.dataset.v;
+      if (seg.dataset.multi) {
+        const sel = new Set(o[`${k}Sel`] || []);
+        if (v === 'all') o[k] = o[k] === 'all' && sel.size ? 'sel' : 'all';
+        else {
+          if (o[k] === 'all') sel.clear();
+          sel.has(v) ? sel.delete(v) : sel.add(v);
+          if (sel.size) { o[`${k}Sel`] = [...sel]; o[k] = 'sel'; }
+          else o[k] = 'all';
+        }
+      } else o[k] = v;
       modeOpts[mode.id] = session.opts;
       save('gt.opts', modeOpts);
       session.ring = newRing();
@@ -688,7 +705,10 @@ function renderExtra() {
 
 function syncSegs() {
   view.querySelectorAll('.seg').forEach(seg => {
-    seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', session.opts[seg.dataset.key] === b.dataset.v));
+    const k = seg.dataset.key, o = session.opts;
+    seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', seg.dataset.multi
+      ? (o[k] === 'all' ? b.dataset.v === 'all' : b.dataset.v !== 'all' && (o[`${k}Sel`] || []).includes(b.dataset.v))
+      : o[k] === b.dataset.v));
   });
 }
 
