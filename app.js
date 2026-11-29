@@ -173,6 +173,27 @@ function digitUnits(lo, hi) {
   }
   return out;
 }
+const unitCache = {};
+function numUnits(o) {
+  const [lo, hi] = numBounds(o), step = o.step || 1;
+  if (step === 1) return digitUnits(lo, hi);
+  const id = `${lo}-${hi}-${step}`;
+  if (unitCache[id]) return unitCache[id];
+  const k0 = Math.ceil(lo / step), k1 = Math.floor(hi / step), cnt = k1 - k0 + 1;
+  const set = new Set();
+  if (cnt > 0) {
+    const stride = Math.max(1, Math.floor(cnt / 50000));
+    for (let k = k0; k <= k1; k += stride) for (const u of numUnitKeys(k * step)) set.add(u);
+    for (const u of numUnitKeys(k1 * step)) set.add(u);
+  }
+  return (unitCache[id] = [...set]);
+}
+function snapStep(n, o) {
+  const [lo, hi] = numBounds(o), step = o.step;
+  const k0 = Math.ceil(lo / step), k1 = Math.floor(hi / step);
+  if (k1 < k0) return k0 * step;
+  return Math.min(k1, Math.max(k0, Math.round(n / step))) * step;
+}
 const numUnitKeys = n => [...String(n)].reverse().map((d, p) => `p${p}d${d}`);
 
 const MODES = [
@@ -275,12 +296,12 @@ const MODES = [
   {
     id: 'numbers', group: 'Числа', title: 'Числа', sub: 'от нуля до 10 миллионов', kind: 'input', inputmode: 'numeric', placeholder: 'число',
     options: [DIR, { key: 'range', label: 'Диапазон', values: [['9', '0–9'], ['10-20', '10–20'], ['100', '0–100'], ['1000', '100–999'], ['1e4', '1 000–9 999'], ['1e6', 'до 1 млн'], ['1e7', 'до 10 млн'], ['custom', 'свой']] }],
-    defaults: { from: 0, to: 50 },
+    defaults: { from: 0, to: 50, step: 1 },
     scopeOpts: ['dir'],
     need: 3,
-    goals: [{ dir: 'listen', range: '1e7' }, { dir: 'read', range: '1e7' }],
-    units: o => digitUnits(...numBounds(o)),
-    size: o => digitUnits(...numBounds(o)).length,
+    goals: [{ dir: 'listen', range: '1e7', step: 1 }, { dir: 'read', range: '1e7', step: 1 }],
+    units: o => numUnits(o),
+    size: o => numUnits(o).length,
     record(sc, q, given, ok, cheated) {
       const got = ok ? String(q.key) : digits(given || '');
       const want = String(q.key);
@@ -291,18 +312,26 @@ const MODES = [
     },
     freshScore: (q, sc) => numUnitKeys(q.key).reduce((a, k) => a + Math.min(sc[k] || 0, 3) - 3, 0) / 3,
     progressHint: 'цифра в разряде — 3 раза подряд',
-    extra: o => (o.range === 'custom' ? `<form class="range" id="rangeForm">
-        <label>от <input id="rFrom" inputmode="numeric" autocomplete="off" value="${o.from}"></label>
-        <label>до <input id="rTo" inputmode="numeric" autocomplete="off" value="${o.to}"></label>
-        <button>OK</button></form>` : ''),
+    extra: o => `<form class="range" id="rangeForm">
+        ${o.range === 'custom' ? `<label>от <input id="rFrom" inputmode="numeric" autocomplete="off" value="${o.from}"></label>
+        <label>до <input id="rTo" inputmode="numeric" autocomplete="off" value="${o.to}"></label>` : ''}
+        <label>кратно <input id="rStep" class="step" inputmode="numeric" autocomplete="off" value="${o.step}"></label>
+        <button>OK</button>${numUnits(o).length ? '' : '<span class="err">в диапазоне нет таких чисел</span>'}</form>`,
     readExtra(o) {
+      const st = $('#rStep');
+      let changed = false;
+      if (st) {
+        const step = Math.max(1, Math.min(+digits(st.value || '1') || 1, 100000000));
+        st.value = step;
+        if (step !== o.step) { o.step = step; changed = true; }
+      }
       const a = $('#rFrom'), b = $('#rTo');
-      if (!a || !b) return false;
+      if (!a || !b) return changed;
       let from = Math.min(+digits(a.value || '0'), 999999999), to = Math.min(+digits(b.value || '0'), 999999999);
       if (from > to) [from, to] = [to, from];
       a.value = from;
       b.value = to;
-      if (from === o.from && to === o.to) return false;
+      if (from === o.from && to === o.to) return changed;
       o.from = from;
       o.to = to;
       return true;
@@ -319,6 +348,7 @@ const MODES = [
       else if (o.range === '1e4') n = rnd(1000, 9999);
       else if (o.range === '1e7') n = Math.random() < 0.15 ? rnd(0, 99999) : rnd(0, 9999999);
       else n = Math.random() < 0.5 ? rnd(10, 999) * 1000 : rnd(1000, 999999);
+      if (key === undefined && o.step > 1) n = snapStep(n, o);
       return { key: n, say: G.num(n), display: fmtInt(n), answer: fmtInt(n), check: s => digits(s) === String(n) && digits(s).length > 0 };
     },
     ref: () => ({
@@ -697,6 +727,7 @@ function renderExtra() {
     save('gt.opts', modeOpts);
     session.ring = newRing();
     session.seen = {};
+    renderExtra();
     nextQuestion();
   };
   f.addEventListener('submit', e => { e.preventDefault(); apply(); document.activeElement?.blur(); });
