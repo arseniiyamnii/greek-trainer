@@ -581,7 +581,7 @@ function overallHtml() {
   return `<div class="overall">
     <div class="ovtop"><b>Язык пройден на ${pctS}</b><span>🔥 ${st} ${plural(st, 'день', 'дня', 'дней')} подряд</span></div>
     <div class="bar"><i style="width:${(total * 100).toFixed(1)}%"></i></div>
-    <div class="ovday">Сегодня: ${today} из ${dayGoal()} ответов${today >= dayGoal() ? ' ✓ стрик продлён' : ''}</div>
+    <div class="ovday">Сегодня: ${today} из ${dayGoal()} правильных${today >= dayGoal() ? ' ✓ стрик продлён' : ''}</div>
   </div>`;
 }
 
@@ -669,7 +669,7 @@ function renderHome() {
     <section><h2>${g}</h2><div class="tiles">
       ${MODES.filter(m => m.group === g).map(m => `
         <a class="tile" href="#/mode/${m.id}"><b>${m.title}</b><span>${m.sub}</span><i>${progressText(m, optsFor(m))}${pct(m.id)}</i></a>`).join('')}
-    </div></section>`).join('') + `<p class="hint center">«Выучено» — ответил правильно два раза подряд. В «Числах» — каждая цифра в каждом разряде три раза подряд.<br>«Язык пройден» — взвешенно: служебные слова ≈ 60%, числа 20%, время и даты 10%, алфавит 8%. Всё на полном уровне: числа до 10 млн на слух и при чтении, служебные слова уровня «всё». Стрик продлевается, если за день дал не меньше 75% от среднего числа ответов за прошлые 7 дней (минимум ${MIN_GOAL}).</p>`;
+    </div></section>`).join('') + `<p class="hint center">«Выучено» — ответил правильно два раза подряд. В «Числах» — каждая цифра в каждом разряде три раза подряд.<br>«Язык пройден» — взвешенно: служебные слова ≈ 60%, числа 20%, время и даты 10%, алфавит 8%. Всё на полном уровне: числа до 10 млн на слух и при чтении, служебные слова уровня «всё». Стрик продлевается, если за день дал не меньше 75% от среднего числа правильных ответов за прошлые 7 дней (минимум ${MIN_GOAL}).</p>`;
 }
 
 let session = null;
@@ -835,7 +835,7 @@ function celebrate(force) {
     <div class="ccard"><div class="cicon">${c.icon}</div>
       <div class="cnum">${st}</div><div class="cdays">${plural(st, 'день', 'дня', 'дней')} подряд</div>
       <h3>${c.title}</h3><p class="greek">${c.gr}</p>
-      <small>Сегодня ${days[dayKey()] || 0} ответов · нажми, чтобы закрыть</small></div>`;
+      <small>Сегодня ${days[dayKey()] || 0} правильных · нажми, чтобы закрыть</small></div>`;
   el.addEventListener('click', () => el.remove());
   document.body.appendChild(el);
   requestAnimationFrame(() => el.classList.add('show'));
@@ -974,7 +974,7 @@ function grade(ok, given, feedback = true) {
   if (ok) st.ok++;
   save('gt.stats', stats);
   recordItem(s.mode, s.opts, q, ok, given, cheated);
-  const reached = bumpDay();
+  const reached = ok ? bumpDay() : false;
   cheerState.run = ok ? cheerState.run + 1 : 0;
   s.run = cheerState.run;
   cheerState.since++;

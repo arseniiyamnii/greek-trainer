@@ -1,1 +1,1 @@
-export const VERSION = { n: 42, date: '30.11 16:20' };
+export const VERSION = { n: 43, date: '30.11 16:22' };
