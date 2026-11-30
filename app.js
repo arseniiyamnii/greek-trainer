@@ -755,8 +755,7 @@ function syncSegs() {
 
 function updateScore() {
   const s = session;
-  const inRing = s.ring.filter(Boolean).length;
-  $('#rep').innerHTML = [s.q?.repeat ? `↻ повтор ${s.q.repeat.hits}/${RING_HITS}` : inRing ? `<span class="ring">↻ на повторе: ${inRing}</span>` : '', s.cheated && !s.done ? '<span class="peek">👀 подсмотрено</span>' : ''].filter(Boolean).join(' ');
+  $('#rep').innerHTML = [s.q?.repeat ? '↻ повтор' : '', s.cheated && !s.done ? '<span class="peek">👀 подсмотрено</span>' : ''].filter(Boolean).join(' ');
   $('#progress').textContent = `${progressText(s.mode, s.opts)}${s.total ? ` · ✓ ${s.ok}/${s.total}` : ''}`;
 }
 
