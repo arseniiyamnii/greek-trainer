@@ -74,6 +74,24 @@ function wordsRef(o) {
   }).join('');
 }
 
+function wordCheat(q) {
+  const w = q && BY_ID[q.key];
+  if (!w) return '';
+  const mini = x => `<div class="rel" ${sayAttr(x.el)}><b class="greek">${esc(x.el)}</b> <small>${esc(x.tr)}</small> — ${esc(x.ru)}${x.note ? `<br><small>${esc(x.note)}</small>` : ''}<div class="exs"><span class="greek">${hl(x.ex[0][0])}</span><br><small>${esc(x.ex[0][2])}</small></div></div>`;
+  const homo = FW_WORDS.filter(x => x.id !== w.id && lc(x.el) === lc(w.el));
+  const syn = [...(SYN[w.id] || [])].map(id => BY_ID[id]).filter(x => x && !homo.includes(x));
+  const traps = FW_TRAPS.filter(tp => [tp.a.el, tp.b.el].some(e => lc(e) === lc(w.el)));
+  return `<div class="wcheat">
+    <div class="whead" ${sayAttr(w.el)}><span class="mid greek">${esc(w.el)}</span> 🔊<br><small>${esc(w.tr)}</small></div>
+    <p><b>${esc(w.ru)}</b> <small class="muted">· ${esc(CAT_NAME[w.cat] || '')}</small></p>
+    ${w.note ? `<p class="fwnote">${esc(w.note)}</p>` : ''}
+    <h3>Примеры</h3>${w.ex.map(e => exHtml(e)).join('')}
+    ${homo.length ? `<h3>Пишется так же, но значит другое</h3>${homo.map(mini).join('')}` : ''}
+    ${traps.length ? `<h3>Не путать</h3>${traps.map(tp => `<p class="fwnote"><b class="greek">${esc(tp.a.el)}</b> — ${esc(tp.a.ru)}; <b class="greek">${esc(tp.b.el)}</b> — ${esc(tp.b.ru)}.<br>${esc(tp.rule)}</p>`).join('')}` : ''}
+    ${syn.length ? `<h3>Похожие по смыслу</h3>${syn.map(mini).join('')}` : ''}
+  </div>`;
+}
+
 const wordModeBase = {
   keyed: true,
   group: 'Служебные слова', kind: 'choice',
@@ -83,7 +101,7 @@ const wordModeBase = {
   units: o => wordPool(o).map(w => w.id),
   size: o => wordPool(o).length,
   ref: o => ({ html: wordsRef(o) }),
-  cheat: o => wordRows(wordPool(o)),
+  cheat: (o, q) => wordCheat(q),
 };
 
 const cellForms = f => (f.includes('(') ? [f.replace(/\(.*?\)/g, ''), f.replace(/[()]/g, '')] : [f]);
