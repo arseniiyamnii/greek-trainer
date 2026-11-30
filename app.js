@@ -303,7 +303,7 @@ const MODES = [
     units: o => numUnits(o),
     size: o => numUnits(o).length,
     record(sc, q, given, ok, cheated) {
-      const got = ok ? String(q.key) : digits(given || '');
+      const got = ok ? String(q.key) : q.norm ? q.norm(given || '') : digits(given || '');
       const want = String(q.key);
       numUnitKeys(q.key).forEach((k, p) => {
         const hit = !cheated && given !== null && got[got.length - 1 - p] === want[want.length - 1 - p];
@@ -349,7 +349,9 @@ const MODES = [
       else if (o.range === '1e7') n = Math.random() < 0.15 ? rnd(0, 99999) : rnd(0, 9999999);
       else n = Math.random() < 0.5 ? rnd(10, 999) * 1000 : rnd(1000, 999999);
       if (key === undefined && o.step > 1) n = snapStep(n, o);
-      return { key: n, say: G.num(n), display: fmtInt(n), answer: fmtInt(n), check: s => digits(s) === String(n) && digits(s).length > 0 };
+      const step = o.step > 1 ? o.step : 1;
+      const norm = s => { const d = digits(s); return d && step > 1 && d.length < String(n).length ? String(+d * step) : d; };
+      return { key: n, step, norm, say: G.num(n), display: fmtInt(n), answer: step > 1 && n ? `${fmtInt(n)} (или ${fmtInt(n / step)} × ${fmtInt(step)})` : fmtInt(n), check: s => !!digits(s) && (digits(s) === String(n) || norm(s) === String(n)) };
     },
     ref: () => ({
       placeholder: '147', inputmode: 'numeric',
