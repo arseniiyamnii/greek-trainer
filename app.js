@@ -915,6 +915,8 @@ function renderQuestion() {
   const listen = isListen();
   const card = $('#card'), ans = $('#answer');
   $('#feedback').innerHTML = '';
+  const cd = $('#cheat > div');
+  if (cd && mode.cheat) cd.innerHTML = mode.cheat(session.opts, q);
   updateScore();
 
   if (mode.kind === 'type') {

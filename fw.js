@@ -115,8 +115,49 @@ function tableHtml(t, blank) {
 function tableRef(t, open) {
   const ex = Object.entries(t.ex).sort(([a], [b]) => (a < b ? -1 : 1));
   return `<details class="refsec" ${open ? 'open' : ''}><summary>${esc(t.title)}</summary>
-    ${tableHtml(t)}${t.note ? `<p class="fwnote">${esc(t.note)}</p>` : ''}
+    ${tableHtml(t)}${t.note ? `<p class="fwnote">${esc(t.note)}</p>` : ''}<div class="more">${MORE[t.id] || ''}</div>
     <div class="exlist">${ex.map(([k, e]) => { const [r, c] = k.split('.').map(Number); return `<div class="exs" ${sayAttr(plain(e[0]))}><small>${esc(cellLabel(t, r, c))}</small><br><span class="greek">${hl(e[0])}</span><br><small>${esc(e[2])}</small></div>`; }).join('')}</div></details>`;
+}
+
+
+const MORE = {
+  art: `<p><b>Когда какой падеж.</b> Именительный — подлежащее: <span class="greek">Ο καφές είναι κρύος.</span> Винительный — прямое дополнение и после всех предлогов: <span class="greek">Θέλω τον καφέ · στο σπίτι · με τον φίλο μου.</span> Родительный — «чей, кого-чего»: <span class="greek">το σπίτι του Νίκου.</span></p>
+    <p><b>Артикль нужен чаще, чем кажется:</b> перед именами (<span class="greek">ο Νίκος, η Μαρία</span>), странами и городами (<span class="greek">η Κύπρος, στη Λεμεσό</span>), в общих утверждениях (<span class="greek">Μου αρέσει ο καφές</span> — я люблю кофе).</p>
+    <p><b>Как не путать:</b> <span class="greek">οι</span> — им. мн. и мужского, и женского рода; <span class="greek">των</span> — род. мн. для всех родов; <span class="greek">τις</span> — только жен. вин. мн.; <span class="greek">τους</span> — муж. вин. мн.; <span class="greek">τα</span> — весь средний мн.</p>`,
+  indef: `<p>ένας / μια / ένα — это и неопределённый артикль, и числительное «один». Род берётся от существительного: <span class="greek">ένας καφές, μια μπύρα, ένα νερό.</span></p>
+    <p>Родительный (<span class="greek">ενός, μιας</span>) в разговоре встречается редко. Чаще всего нужны им. и вин.: <span class="greek">Θέλω έναν καφέ.</span></p>`,
+  pron_strong: `<p>У <span class="greek">αυτός / αυτή / αυτό</span> («он, она, оно») формы те же, что у «этот» — разница только в том, есть ли после них существительное с артиклем.</p>
+    <p>После предлога <span class="greek">εμένα, εσένα</span> обычно теряют начальное ε: <span class="greek">για μένα, με σένα, από σένα.</span> У <span class="greek">εμάς, εσάς</span> ударение на последнем слоге.</p>
+    <p>Сильная форма в вин. часто стоит вместе со слабой для выделения: <span class="greek">Εμένα με λένε Άννα.</span></p>`,
+  pron_weak: `<p><b>τον / την / το совпадают с артиклем.</b> Различай по месту: перед глаголом — местоимение (<span class="greek">Τον ξέρω</span> — я его знаю), перед существительным — артикль (<span class="greek">τον φίλο</span>).</p>
+    <p><b>Порядок:</b> родительный перед винительным — <span class="greek">Μου το έδωσε</span> (он мне это дал). Частицы стоят перед местоимением: <span class="greek">Δεν το ξέρω · Θα σου πω · Να σε ρωτήσω;</span></p>
+    <p>Род. мн. <span class="greek">τους</span> — одна форма для всех родов: «им; их».</p>`,
+  eimai_pres: `<p>Окончания <span class="greek">-μαι, -σαι, -ναι…</span> похожи на окончания страдательного залога (<span class="greek">έρχομαι, έρχεσαι</span>), поэтому это хороший образец на будущее.</p>
+    <p>Будущее — <span class="greek">θα είμαι</span>, отрицание — <span class="greek">δεν είμαι</span>. Вопрос — та же форма с интонацией: <span class="greek">Είσαι καλά;</span></p>`,
+  echo_pres: `<p>έχω — образец обычного глагола на -ω: окончания <span class="greek">-ω, -εις, -ει, -ουμε, -ετε, -ουν</span>. Так же спрягаются <span class="greek">θέλω, κάνω, μένω, πίνω.</span></p>
+    <p>Устойчивые выражения: <span class="greek">έχω δίκιο</span> — я прав, <span class="greek">έχω ραντεβού</span> — у меня встреча, <span class="greek">έχω πυρετό</span> — у меня температура.</p>`,
+  eimai_past: `<p>Это единственное прошедшее у είμαι. Будущее — <span class="greek">θα είμαι</span>.</p>
+    <p>3 л. ед. и мн. совпадают: <span class="greek">ήταν</span> — «был(а), было, были». <span class="greek">Ήταν ωραία!</span> — Было здорово!</p>`,
+  echo_past: `<p>У έχω одно прошедшее — <span class="greek">είχα</span>: и «имел», и «у меня был(о)».</p>
+    <p>Окончания <span class="greek">-α, -ες, -ε, -αμε, -ατε, -αν</span> общие для прошедшего почти всех глаголов. Двусложные глаголы получают в прошедшем ударное ε- в начале: <span class="greek">κάνω → έκανα</span>; у έχω на этом месте <span class="greek">εί-</span>.</p>`,
+  se_art: `<p>«Где» и «куда» — одна форма: <span class="greek">Είμαι στο σπίτι · Πάω στο σπίτι.</span></p>
+    <p>Без артикля σε не сливается: <span class="greek">σε ένα μαγαζί, σε μένα, σε δέκα λεπτά.</span></p>
+    <p>Время: <span class="greek">στις οχτώ</span> — в восемь (ώρα женского рода, поэтому στις); <span class="greek">στο τέλος</span> — в конце.</p>`,
+  poios: `<p>Выбор из нескольких: <span class="greek">Ποιο θέλεις;</span> — Какой хочешь? Род берётся от того, о чём спрашиваешь: <span class="greek">Ποια είναι η διεύθυνση; · Ποιο είναι το όνομά σας;</span></p>
+    <p>«Чей?» — <span class="greek">ποιανού</span> (или <span class="greek">τίνος</span>): <span class="greek">Ποιανού είναι αυτό;</span></p>`,
+  aftos_dem: `<p>Формы те же, что у «он, она, оно». Если дальше идёт артикль с существительным, это «этот»: <span class="greek">αυτός ο άντρας</span>; если нет — «он».</p>
+    <p><span class="greek">Αυτά για σήμερα</span> — на сегодня всё.</p>`,
+  olos: `<p>«Каждый» — это не όλος, а несклоняемое <span class="greek">κάθε</span>: <span class="greek">κάθε μέρα</span>.</p>
+    <p>В разговоре артикль после όλος иногда опускают: <span class="greek">όλη μέρα</span>. <span class="greek">όλοι μαζί</span> — все вместе.</p>`,
+  kanenas: `<p>Только единственное число. Вин. м. — <span class="greek">κανέναν</span>.</p>
+    <p>Ответ одним словом — без δεν: <span class="greek">— Ποιος ήρθε; — Κανένας.</span> (Никто.)</p>`,
+  ekeinos: `<p>Склоняется как αυτός. <span class="greek">εκείνη την εποχή</span> — в то время.</p>
+    <p>Для «вот этот / вон тот» в разговоре часто показывают: <span class="greek">αυτό εδώ / αυτό εκεί</span>.</p>`,
+};
+function tableCheat(q) {
+  const t = q && FW_TABLES.find(x => x.id === String(q.key).split(':')[0]);
+  if (!t) return '';
+  return `<h3>${esc(t.title)}</h3>${tableHtml(t)}${t.note ? `<p class="fwnote">${esc(t.note)}</p>` : ''}<div class="more">${MORE[t.id] || ''}</div>`;
 }
 
 const tableModeBase = {
@@ -128,7 +169,7 @@ const tableModeBase = {
   units: o => tablePool(o).map(x => `${x.t.id}:${x.r}.${x.c}`),
   size: o => tablePool(o).length,
   ref: o => ({ html: FW_TABLES.map(t => tableRef(t, o && (o.tbl === t.id || (o.tbl === 'all' && t.lvl === 1)))).join('') }),
-  cheat: o => (o.tbl === 'all' ? FW_TABLES.filter(t => t.lvl <= +o.lvl) : FW_TABLES.filter(t => t.id === o.tbl)).map(t => `<h3>${esc(t.title)}</h3>${tableHtml(t)}`).join(''),
+  cheat: (o, q) => tableCheat(q),
 };
 
 const cellFb = (x, e) => `<div class="fwfb">${exHtml(e)}${x.t.note ? `<p class="fwnote">${esc(x.t.note)}</p>` : ''}</div>`;
@@ -387,5 +428,5 @@ FW_MODES.push({
     return q;
   },
   ref: () => ({ html: FW_TABLES.map(t => tableRef(t, false)).join('') }),
-  cheat: o => typeTables(o).map(t => `<h3>${esc(t.title)}</h3>${tableHtml(t)}`).join(''),
+  cheat: (o, q) => tableCheat(q),
 });
