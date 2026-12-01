@@ -250,7 +250,7 @@ const MODES = [
       return {
         key: L.up,
         say: L.name,
-        choices: opts.map(o => ({ label: oneCase(o), ok: o === L, greek: true })),
+        choices: opts.map(o => ({ label: oneCase(o), ok: o === L, greek: true, key: o.up })),
         answer: `${L.up} ${L.lo}`,
         greek: `${L.name} (${L.ru})`,
       };
@@ -291,7 +291,7 @@ const MODES = [
         key: D.g,
         say: [D.syl, w],
         sayAfter: [D.syl, w],
-        choices: shuffle([D, ...others]).map(o => ({ label: digraphCase(o.g), ok: o === D, greek: true })),
+        choices: shuffle([D, ...others]).map(o => ({ label: digraphCase(o.g), ok: o === D, greek: true, key: o.g })),
         answer: `${D.g} — ${D.sound}`,
         greek: `${w} — ${ru}`,
       };
@@ -517,7 +517,7 @@ const MODES = [
       return {
         key: i,
         say: gr[i],
-        choices: ru.map((r, j) => ({ label: r, ok: j === i })),
+        choices: ru.map((r, j) => ({ label: r, ok: j === i, key: j })),
         grid: isDays ? 'g7' : 'g12',
         answer: ru[i], greek: gr[i],
       };
@@ -778,6 +778,21 @@ function syncSegs() {
       ? (o[k] === 'all' ? b.dataset.v === 'all' : b.dataset.v !== 'all' && (o[`${k}Sel`] || []).includes(b.dataset.v))
       : o[k] === b.dataset.v));
   });
+}
+
+function markAlsoWrong(key) {
+  const s = session;
+  if (s.mode.units && !s.mode.units(s.opts).includes(key)) return;
+  const sc = (items[scopeId(s.mode, s.opts)] ||= {});
+  sc[key] = 0;
+  save('gt.items', items);
+  if (!s.exam && s.mode.keyed && !s.ring.some(x => x && x.key === key)) {
+    const free = s.ring.findIndex((x, i) => !x && i !== s.slot);
+    if (free >= 0) {
+      try { s.ring[free] = { key, q: s.mode.gen(s.opts, key), hits: 0 }; } catch {}
+    }
+  }
+  updateScore();
 }
 
 function examable(mode) {
@@ -1212,6 +1227,7 @@ view.addEventListener('click', e => {
     const c = q.choices[+b.dataset.choice];
     if (!c.ok) b.classList.add('wrong');
     grade(c.ok, c.ok ? '' : c.label);
+    if (!c.ok && c.key !== undefined && c.key !== q.key) markAlsoWrong(c.key);
   }
 });
 

@@ -206,7 +206,7 @@ export const FW_MODES = [
       return {
         key: w.id,
         prompt: `<span class="mid greek" ${sayAttr(w.el)}>${esc(w.el)}</span><p class="sent greek" ${sayAttr(plain(e[0]))}>${hl(e[0])}</p>${trBox(e[1])}`,
-        choices: opts.map(x => ({ label: x.ru, ok: x === w })),
+        choices: opts.map(x => ({ label: x.ru, ok: x === w, key: x.id })),
         answer: `${w.el} — ${w.ru}`, greek: w.tr, html: wordFb(w, e),
         say: [w.el, plain(e[0])], sayAfter: [w.el, plain(e[0])],
       };
@@ -220,7 +220,7 @@ export const FW_MODES = [
       return {
         key: w.id,
         prompt: `<span class="mid">${esc(w.ru)}</span><p class="hint">${CAT_NAME[w.cat] || ''} · «${esc(e[2])}»</p>`,
-        choices: opts.map(x => ({ label: x.el, ok: x === w, greek: true })),
+        choices: opts.map(x => ({ label: x.el, ok: x === w, greek: true, key: x.id })),
         answer: `${w.el} — ${w.ru}`, accept: synEls(w), greek: w.tr, html: wordFb(w, e),
         sayAfter: [w.el, plain(e[0])],
       };
@@ -234,7 +234,7 @@ export const FW_MODES = [
       return {
         key: w.id,
         say: [w.el, plain(e[0])], sayAfter: [w.el, plain(e[0])],
-        choices: opts.map(x => ({ label: x.el, ok: x === w, greek: true })),
+        choices: opts.map(x => ({ label: x.el, ok: x === w, greek: true, key: x.id })),
         answer: `${w.el} — ${w.ru}`, accept: synEls(w), greek: w.tr, html: wordFb(w, e),
       };
     },
@@ -248,7 +248,7 @@ export const FW_MODES = [
       return {
         key: w.id,
         prompt: `<p class="sent greek big2">${gap(e[0])}</p><p class="hint">${esc(e[2])}</p>`,
-        choices: opts.map(x => ({ label: first ? capLike(x.el, 'A') : x.el, ok: x === w, greek: true })),
+        choices: opts.map(x => ({ label: first ? capLike(x.el, 'A') : x.el, ok: x === w, greek: true, key: x.id })),
         answer: `${w.el} — ${w.ru}`, accept: synEls(w), greek: w.tr, html: wordFb(w, e),
         sayAfter: plain(e[0]),
       };
@@ -269,14 +269,14 @@ export const FW_MODES = [
         return {
           key: `${tp.id}:${side}`,
           prompt: `<p class="sent greek big2">${gap(e[0])}</p><p class="hint">${esc(e[2])}</p>`,
-          choices: both.map(x => ({ label: first ? capLike(x.el, 'A') : x.el, ok: x === s, greek: true })),
+          choices: both.map((x, k) => ({ label: first ? capLike(x.el, 'A') : x.el, ok: x === s, greek: true, key: `${tp.id}:${'ab'[k]}` })),
           answer: `${s.el} — ${s.ru}`, html: fb, sayAfter: plain(e[0]),
         };
       }
       return {
         key: `${tp.id}:${side}`,
         prompt: `<p class="sent greek big2" ${sayAttr(plain(e[0]))}>${hl(e[0])}</p><p class="hint">Что здесь значит выделенное слово?</p>${trBox(e[1])}`,
-        choices: both.map(x => ({ label: x.ru, ok: x === s })),
+        choices: both.map((x, k) => ({ label: x.ru, ok: x === s, key: `${tp.id}:${'ab'[k]}` })),
         answer: `${s.el} — ${s.ru}`, html: fb, say: plain(e[0]), sayAfter: plain(e[0]),
       };
     },
@@ -328,9 +328,10 @@ export const FW_MODES = [
     gen(o, key) {
       const x = key ? cellByKey(key) : pick(tablePool(o)), { t, r, c, f } = x, e = t.ex[`${r}.${c}`];
       const own = cellForms(f).map(lc);
-      const same = [], diff = [];
+      const same = [], diff = [], keyOf = {};
       t.cells.forEach((row, rr) => row.forEach((g, cc) => {
         if (!g || (rr === r && cc === c)) return;
+        keyOf[cellLabel(t, rr, cc)] = `${t.id}:${rr}.${cc}`;
         (cellForms(g).some(y => own.includes(lc(y))) ? same : diff).push(cellLabel(t, rr, cc));
       }));
       const right = cellLabel(t, r, c);
@@ -339,7 +340,7 @@ export const FW_MODES = [
         key: `${t.id}:${r}.${c}`,
         prompt: `<p class="hint">${esc(t.title)}</p><p class="sent greek big2" ${sayAttr(plain(e[0]))}>${hl(e[0])}</p><p class="hint">${esc(e[2])}</p>`,
         say: plain(e[0]),
-        choices: opts.map(v => ({ label: v, ok: v === right })),
+        choices: opts.map(v => ({ label: v, ok: v === right, key: v === right ? undefined : keyOf[v] })),
         answer: `${f} — ${right}`, greek: same.length ? `так же выглядит: ${same.join('; ')}` : '', html: cellFb(x, e),
         sayAfter: plain(e[0]),
       };
