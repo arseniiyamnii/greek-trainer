@@ -539,6 +539,12 @@ const GOALS = {
   calendar: [{ what: 'days' }, { what: 'months' }],
 };
 for (const m of MODES) if (!m.goals) m.goals = GOALS[m.id] || [{}];
+const ONLY = { key: 'only', label: 'Очередь', values: [['all', 'все карточки'], ['new', 'только невыученные']] };
+for (const m of MODES) {
+  if (!examable(m)) continue;
+  m.options = [...(m.options || []), ONLY];
+  m.scopeOpts ||= [];
+}
 
 const WEIGHTS = {
   letters: 2, letterNames: 1, digraphs: 1, digraphSounds: 1, reading: 3,
@@ -814,6 +820,33 @@ function stopExam() {
   s.exam = null;
 }
 
+function renderAllLearned() {
+  const s = session;
+  s.done = true;
+  $('#rep').innerHTML = '';
+  $('#answer').innerHTML = '';
+  $('#feedback').innerHTML = '';
+  $('#card').innerHTML = `<div class="exres">
+    <div class="cicon">🎓</div>
+    <h3>Все карточки группы выучены!</h3>
+    <p>Невыученных не осталось. Переключи очередь на «все карточки» или проверь себя экзаменом.</p>
+    <button class="wide" data-act="exam">📝 Экзамен</button>
+    <button class="wide ghost2" data-act="onlyAll">Очередь: все карточки</button>
+  </div>`;
+  if (cfg().cheerSound) bigFanfare();
+}
+
+function setOnly(v) {
+  const s = session;
+  s.opts.only = v;
+  modeOpts[s.mode.id] = s.opts;
+  save('gt.opts', modeOpts);
+  s.ring = newRing();
+  s.seen = {};
+  syncSegs();
+  nextQuestion();
+}
+
 function renderExamResult() {
   const s = session, e = s.exam;
   const total = e.ok + e.bad, pc = total ? Math.round((100 * e.ok) / total) : 0;
@@ -827,7 +860,8 @@ function renderExamResult() {
     <div class="exscore">${pc}%</div>
     <p>✓ ${e.ok} правильно · ✗ ${e.bad} ${plural(e.bad, 'ошибка', 'ошибки', 'ошибок')}</p>
     ${e.wrong.length ? `<details class="exwrong"><summary>Ошибки (${e.wrong.length})</summary>${e.wrong.map(w => `<div>${esc(w)}</div>`).join('')}</details>` : '<p>Без единой ошибки!</p>'}
-    <button class="wide" data-act="examAgain">📝 Ещё раз</button>
+    ${e.bad ? '<button class="wide" data-act="learnWrong">📚 Учить невыученные</button>' : ''}
+    <button class="wide ${e.bad ? 'ghost2' : ''}" data-act="examAgain">📝 Ещё раз</button>
     <button class="wide ghost2" data-act="next">Продолжить обычный режим</button>
   </div>`;
   updateScore();
@@ -1009,6 +1043,21 @@ function nextQuestion() {
     else if (r.q.choices) r.q.choices = shuffle(r.q.choices);
     s.q = r.q;
     s.q.repeat = r;
+  } else if (s.opts.only === 'new') {
+    const sc = items[scopeId(s.mode, s.opts)] || {}, need = s.mode.need || 2;
+    const busy = new Set(s.ring.filter(Boolean).map(x => x.key));
+    const cand = s.mode.units(s.opts).filter(k => (sc[k] || 0) < need && !busy.has(k) && k !== s.q?.key);
+    if (cand.length) {
+      const k = cand.map(k => [(s.seen[k] || 0) + Math.random(), k]).sort((a, b) => a[0] - b[0])[0][1];
+      s.q = s.mode.gen(s.opts, k);
+      s.q.repeat = null;
+    } else {
+      const ri = s.ring.findIndex(Boolean);
+      const lastLeft = s.q && (sc[s.q.key] || 0) < need && !busy.has(s.q.key);
+      if (ri >= 0) { s.slot = ri; s.q = s.ring[ri].q; s.q.repeat = s.ring[ri]; }
+      else if (lastLeft) { s.q = s.mode.gen(s.opts, s.q.key); s.q.repeat = null; }
+      else return renderAllLearned();
+    }
   } else {
     s.q = pickFresh(s);
     s.q.repeat = null;
@@ -1217,6 +1266,8 @@ view.addEventListener('click', e => {
   else if (act === 'slow') speak(what, 0.6);
   else if (act === 'next') nextQuestion();
   else if (act === 'exam') startExam();
+  else if (act === 'learnWrong') setOnly('new');
+  else if (act === 'onlyAll') setOnly('all');
   else if (act === 'examAgain') { session.exam = null; startExam(); }
   else if (act === 'examStop') { if (confirm('Прервать экзамен? Уже данные ответы сохранятся.')) { stopExam(); nextQuestion(); } }
   else if (act === 'idk' && !session.done) grade(false, null);
