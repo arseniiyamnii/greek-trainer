@@ -290,3 +290,4 @@ table.typ td small { font-size: 11px; color: var(--muted); }
 .exwrong { text-align: left; margin: 10px 0; }
 .exwrong summary { cursor: pointer; font-weight: 600; }
 .exwrong div { padding: 6px 0; border-top: 1px solid var(--line); font-size: 15px; }
+.whom { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--surface); border: 1px dashed var(--bad); font-size: 15px; } .whom b { font-weight: 600; }

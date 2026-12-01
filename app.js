@@ -231,7 +231,7 @@ const MODES = [
       return {
         key: L.up,
         prompt: `<span class="big greek">${oneCase(L)}</span>`,
-        choices: shuffle(labels).map(l => ({ label: l, ok: l === L.sound })),
+        choices: shuffle(labels).map(l => ({ label: l, ok: l === L.sound, whom: LETTERS.some(x => x.sound === l) ? `«${l}» — это ${LETTERS.filter(x => x.sound === l).map(x => `${x.up} ${x.lo}`).join(', ')}` : `«${l}» — ни одна греческая буква отдельно так не читается, это ловушка по виду` })),
         answer: `${L.up} ${L.lo} — ${L.sound}`,
         greek: `${L.name} (${L.ru})${L.note ? ` · ${L.note}` : ''}`,
         sayAfter: L.name,
@@ -250,7 +250,7 @@ const MODES = [
       return {
         key: L.up,
         say: L.name,
-        choices: opts.map(o => ({ label: oneCase(o), ok: o === L, greek: true, key: o.up })),
+        choices: opts.map(o => ({ label: oneCase(o), ok: o === L, greek: true, key: o.up, whom: `${o.up} ${o.lo} — это ${o.name} (${o.ru})` })),
         answer: `${L.up} ${L.lo}`,
         greek: `${L.name} (${L.ru})`,
       };
@@ -267,7 +267,7 @@ const MODES = [
       return {
         key: D.g,
         prompt: `<span class="big greek">${digraphCase(D.g)}</span>`,
-        choices: opts.map(o => ({ label: o.sound, ok: o === D })),
+        choices: opts.map(o => ({ label: o.sound, ok: o === D, whom: `«${o.sound}» — это ${o.g}` })),
         answer: `${D.g} — ${D.sound}`,
         greek: `${D.note ? `${D.note} · ` : ''}пример: ${w} — ${ru}`,
         sayAfter: [D.syl, w],
@@ -291,7 +291,7 @@ const MODES = [
         key: D.g,
         say: [D.syl, w],
         sayAfter: [D.syl, w],
-        choices: shuffle([D, ...others]).map(o => ({ label: digraphCase(o.g), ok: o === D, greek: true, key: o.g })),
+        choices: shuffle([D, ...others]).map(o => ({ label: digraphCase(o.g), ok: o === D, greek: true, key: o.g, whom: `${o.g} — звук «${o.sound}», как в ${o.ex}` })),
         answer: `${D.g} — ${D.sound}`,
         greek: `${w} — ${ru}`,
       };
@@ -517,7 +517,7 @@ const MODES = [
       return {
         key: i,
         say: gr[i],
-        choices: ru.map((r, j) => ({ label: r, ok: j === i, key: j })),
+        choices: ru.map((r, j) => ({ label: r, ok: j === i, key: j, whom: `${r} — это ${gr[j]}` })),
         grid: isDays ? 'g7' : 'g12',
         answer: ru[i], greek: gr[i],
       };
@@ -1014,6 +1014,7 @@ function nextQuestion() {
     s.q.repeat = null;
   }
   s.q.accentWarn = false;
+  s.picked = null;
   s.seen[s.q.key] = (s.seen[s.q.key] || 0) + 1;
   renderQuestion();
 }
@@ -1141,6 +1142,7 @@ function showFeedback(ok, given, cheated = false) {
       <div class="ans">${esc(q.answer)}</div>
       ${greekText ? `<div class="gr greek">${esc(greekText)}</div>` : ''}
       ${q.accentWarn ? '<p class="fwnote">Засчитано, но проверь ударение.</p>' : ''}
+      ${ok === false && session.picked && !session.picked.ok && session.picked.whom ? `<p class="whom">Ты выбрал: <b class="greek">${esc(session.picked.whom)}</b></p>` : ''}
       ${typeof q.html === 'function' ? q.html() : q.html || ''}
       ${q.say || q.sayAfter ? playButtons() : ''}
       ${ok === null
@@ -1225,6 +1227,7 @@ view.addEventListener('click', e => {
     nextQuestion();
   } else if (b.dataset.choice !== undefined && !session.done) {
     const c = q.choices[+b.dataset.choice];
+    session.picked = c;
     if (!c.ok) b.classList.add('wrong');
     grade(c.ok, c.ok ? '' : c.label);
     if (!c.ok && c.key !== undefined && c.key !== q.key) markAlsoWrong(c.key);

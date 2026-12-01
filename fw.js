@@ -206,7 +206,7 @@ export const FW_MODES = [
       return {
         key: w.id,
         prompt: `<span class="mid greek" ${sayAttr(w.el)}>${esc(w.el)}</span><p class="sent greek" ${sayAttr(plain(e[0]))}>${hl(e[0])}</p>${trBox(e[1])}`,
-        choices: opts.map(x => ({ label: x.ru, ok: x === w, key: x.id })),
+        choices: opts.map(x => ({ label: x.ru, ok: x === w, key: x.id, whom: `«${x.ru}» — это ${x.el} (${x.tr})` })),
         answer: `${w.el} — ${w.ru}`, greek: w.tr, html: wordFb(w, e),
         say: [w.el, plain(e[0])], sayAfter: [w.el, plain(e[0])],
       };
@@ -220,7 +220,7 @@ export const FW_MODES = [
       return {
         key: w.id,
         prompt: `<span class="mid">${esc(w.ru)}</span><p class="hint">${CAT_NAME[w.cat] || ''} · «${esc(e[2])}»</p>`,
-        choices: opts.map(x => ({ label: x.el, ok: x === w, greek: true, key: x.id })),
+        choices: opts.map(x => ({ label: x.el, ok: x === w, greek: true, key: x.id, whom: `${x.el} (${x.tr}) — это «${x.ru}»` })),
         answer: `${w.el} — ${w.ru}`, accept: synEls(w), greek: w.tr, html: wordFb(w, e),
         sayAfter: [w.el, plain(e[0])],
       };
@@ -234,7 +234,7 @@ export const FW_MODES = [
       return {
         key: w.id,
         say: [w.el, plain(e[0])], sayAfter: [w.el, plain(e[0])],
-        choices: opts.map(x => ({ label: x.el, ok: x === w, greek: true, key: x.id })),
+        choices: opts.map(x => ({ label: x.el, ok: x === w, greek: true, key: x.id, whom: `${x.el} (${x.tr}) — это «${x.ru}»` })),
         answer: `${w.el} — ${w.ru}`, accept: synEls(w), greek: w.tr, html: wordFb(w, e),
       };
     },
@@ -248,7 +248,7 @@ export const FW_MODES = [
       return {
         key: w.id,
         prompt: `<p class="sent greek big2">${gap(e[0])}</p><p class="hint">${esc(e[2])}</p>`,
-        choices: opts.map(x => ({ label: first ? capLike(x.el, 'A') : x.el, ok: x === w, greek: true, key: x.id })),
+        choices: opts.map(x => ({ label: first ? capLike(x.el, 'A') : x.el, ok: x === w, greek: true, key: x.id, whom: `${x.el} (${x.tr}) — это «${x.ru}»` })),
         answer: `${w.el} — ${w.ru}`, accept: synEls(w), greek: w.tr, html: wordFb(w, e),
         sayAfter: plain(e[0]),
       };
@@ -269,14 +269,14 @@ export const FW_MODES = [
         return {
           key: `${tp.id}:${side}`,
           prompt: `<p class="sent greek big2">${gap(e[0])}</p><p class="hint">${esc(e[2])}</p>`,
-          choices: both.map((x, k) => ({ label: first ? capLike(x.el, 'A') : x.el, ok: x === s, greek: true, key: `${tp.id}:${'ab'[k]}` })),
+          choices: both.map((x, k) => ({ label: first ? capLike(x.el, 'A') : x.el, ok: x === s, greek: true, key: `${tp.id}:${'ab'[k]}`, whom: `${x.el} — ${x.ru}` })),
           answer: `${s.el} — ${s.ru}`, html: fb, sayAfter: plain(e[0]),
         };
       }
       return {
         key: `${tp.id}:${side}`,
         prompt: `<p class="sent greek big2" ${sayAttr(plain(e[0]))}>${hl(e[0])}</p><p class="hint">Что здесь значит выделенное слово?</p>${trBox(e[1])}`,
-        choices: both.map((x, k) => ({ label: x.ru, ok: x === s, key: `${tp.id}:${'ab'[k]}` })),
+        choices: both.map((x, k) => ({ label: x.ru, ok: x === s, key: `${tp.id}:${'ab'[k]}`, whom: `«${x.ru}» — это ${x.el}` })),
         answer: `${s.el} — ${s.ru}`, html: fb, say: plain(e[0]), sayAfter: plain(e[0]),
       };
     },
@@ -295,7 +295,7 @@ export const FW_MODES = [
       return {
         key: `${t.id}:${r}.${c}`,
         prompt: `<p class="hint">${esc(t.title)}</p>${tableHtml(t, { r, c })}`,
-        choices: opts.map(v => ({ label: v, ok: v === f, greek: true })),
+        choices: opts.map(v => ({ label: v, ok: v === f, greek: true, whom: whereForm(t, v) })),
         accept: cellForms(f), answer: `${cellLabel(t, r, c)}: ${f}`, greek: t.tr ? t.tr[r][c] : '', html: cellFb(x, e),
         sayAfter: [cellForms(f)[0], plain(e[0])],
       };
@@ -317,7 +317,7 @@ export const FW_MODES = [
       return {
         key: `${t.id}:${r}.${c}`,
         prompt: `<p class="sent greek big2">${gap(e[0])}</p><p class="lbl">${esc(t.title)}: ${esc(cellLabel(t, r, c))}</p><p class="hint">${esc(e[2])}</p>`,
-        choices: opts.map(v => ({ label: capLike(v, surf), ok: v === lc(surf), greek: true })),
+        choices: opts.map(v => ({ label: capLike(v, surf), ok: v === lc(surf), greek: true, whom: whereForm(t, v) })),
         accept: [surf, ...cellForms(f)], answer: `${surf} — ${cellLabel(t, r, c)}`, greek: t.tr ? t.tr[r][c] : '', html: cellFb(x, e),
         sayAfter: plain(e[0]),
       };
@@ -340,7 +340,7 @@ export const FW_MODES = [
         key: `${t.id}:${r}.${c}`,
         prompt: `<p class="hint">${esc(t.title)}</p><p class="sent greek big2" ${sayAttr(plain(e[0]))}>${hl(e[0])}</p><p class="hint">${esc(e[2])}</p>`,
         say: plain(e[0]),
-        choices: opts.map(v => ({ label: v, ok: v === right, key: v === right ? undefined : keyOf[v] })),
+        choices: opts.map(v => ({ label: v, ok: v === right, key: v === right ? undefined : keyOf[v], whom: keyOf[v] ? `${v} — это ${cellByKey(keyOf[v]).f}` : '' })),
         answer: `${f} — ${right}`, greek: same.length ? `так же выглядит: ${same.join('; ')}` : '', html: cellFb(x, e),
         sayAfter: plain(e[0]),
       };
@@ -348,6 +348,11 @@ export const FW_MODES = [
   },
 ];
 
+const whereForm = (t, v) => {
+  const out = [];
+  t.cells.forEach((row, rr) => row.forEach((g, cc) => { if (g && cellForms(g).some(y => lc(y) === lc(v))) out.push(cellLabel(t, rr, cc)); }));
+  return out.length ? `${v} — это ${out.join('; ')}` : '';
+};
 const typeNorm = s => noAcc(s).replace(/ς/g, 'σ');
 const lineCells = (t, kind, i) => (kind === 'r' ? t.cols.map((_, c) => ({ r: i, c })) : t.rows.map((_, r) => ({ r, c: i }))).filter(x => t.cells[x.r][x.c]);
 const typeTables = o => {
