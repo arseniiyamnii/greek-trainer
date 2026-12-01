@@ -1155,7 +1155,7 @@ function renderQuestion() {
     ans.innerHTML = `<button class="wide" data-act="reveal">Показать ответ</button>`;
   } else {
     card.innerHTML = listen ? `<div class="listen">🎧</div>${playButtons()}` : q.prompt + (q.say ? playButtons() : '');
-    ans.innerHTML = `<div class="choices ${q.grid || ''}">${q.choices.map((c, i) => `<button data-choice="${i}" class="${c.greek ? 'greek' : ''}">${esc(c.label)}</button>`).join('')}</div><button class="wide ghost2 idk" data-act="idk">🤷 Не знаю</button>`;
+    ans.innerHTML = `<div class="choices ${q.grid || ''} ${q.multi ? 'multi' : ''}">${q.choices.map((c, i) => `<button data-choice="${i}" class="${c.greek ? 'greek' : ''}">${esc(c.label)}</button>`).join('')}</div>${q.multi ? '<button class="wide" data-act="checkMulti">Проверить</button>' : ''}<button class="wide ghost2 idk" data-act="idk">🤷 Не знаю</button>`;
   }
   if ((listen || (mode.kind === 'choice' && q.say)) && cfg().autoplay) setTimeout(() => { if (session?.q === q && !session.answered) speak(q.say); }, 250);
 }
@@ -1235,6 +1235,8 @@ function showFeedback(ok, given, cheated = false) {
   if (mode.kind === 'choice') {
     const idk = $('.idk', ans);
     if (idk) idk.hidden = true;
+    const cm = $('[data-act=checkMulti]', ans);
+    if (cm) cm.hidden = true;
     ans.querySelectorAll('[data-choice]').forEach(b => {
       const c = q.choices[+b.dataset.choice];
       b.disabled = true;
@@ -1308,6 +1310,18 @@ view.addEventListener('click', e => {
     session.done = false;
     grade(act === 'know', '', false);
     nextQuestion();
+  } else if (act === 'checkMulti' && !session.done) {
+    const btns = [...view.querySelectorAll('[data-choice]')];
+    const sel = btns.map(x => x.classList.contains('sel'));
+    const ok = q.choices.every((c, i) => c.ok === sel[i]);
+    const wrongPicked = q.choices.map((c, i) => (sel[i] && !c.ok ? c : null)).filter(Boolean);
+    btns.forEach((x, i) => { if (sel[i] && !q.choices[i].ok) x.classList.add('wrong'); if (!sel[i] && q.choices[i].ok) x.classList.add('missed'); });
+    session.picked = wrongPicked[0] || null;
+    b.hidden = true;
+    grade(ok, ok ? '' : q.choices.filter((c, i) => sel[i]).map(c => c.label).join(', ') || '—');
+    for (const c of wrongPicked) if (c.key !== undefined && c.key !== q.key) markAlsoWrong(c.key);
+  } else if (b.dataset.choice !== undefined && !session.done && q.multi) {
+    b.classList.toggle('sel');
   } else if (b.dataset.choice !== undefined && !session.done) {
     const c = q.choices[+b.dataset.choice];
     session.picked = c;

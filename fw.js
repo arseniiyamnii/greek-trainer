@@ -31,6 +31,8 @@ const clash = (a, b) => a.id === b.id || a.el === b.el || SYN[a.id]?.has(b.id);
 export const ANS = { key: 'ans', label: 'Ответ', values: [['pick', 'выбор'], ['type', 'ввод ✍️']] };
 const typeScope = o => (o.ans === 'type' ? 'type' : '');
 const synEls = w => [w.el, ...[...(SYN[w.id] || [])].map(id => BY_ID[id]?.el).filter(Boolean)];
+const MULTI = { key: 'multi', label: 'Значения', values: [['one', 'одно'], ['all', 'все значения']] };
+const senses = ru => ru.split(';').map(x => x.trim()).filter(Boolean);
 const LVL = { key: 'lvl', label: 'Уровень', values: [['1', 'база'], ['2', 'база+'], ['3', 'всё']] };
 const CAT = { key: 'cat', label: 'Тема', multi: true, values: [['all', 'все'], ...CATS.filter(([c]) => FW_WORDS.some(w => w.cat === c))] };
 const TBL = { key: 'tbl', label: 'Таблица', values: [['all', 'все'], ...FW_TABLES.map(t => [t.id, t.short || t.title])] };
@@ -199,9 +201,27 @@ const cellFb = (x, e) => `<div class="fwfb">${exHtml(e)}${x.t.note ? `<p class="
 
 export const FW_MODES = [
   {
-    ...wordModeBase, id: 'fwMean', title: 'Что значит', sub: 'греческое слово → смысл',
+    ...wordModeBase, options: [LVL, CAT, MULTI], id: 'fwMean', title: 'Что значит', sub: 'греческое слово → смысл',
     gen(o, key) {
       const w = key ? BY_ID[key] : pick(wordPool(o)), e = pick(w.ex);
+      if (o.multi === 'all') {
+        const own = senses(w.ru), ownN = new Set(own.map(lc));
+        const extra = [];
+        for (const x of others(w, 12, y => y.ru, undefined, wordPool(o))) {
+          for (const sn of shuffle(senses(x.ru))) {
+            if (extra.length + own.length >= 6) break;
+            if (ownN.has(lc(sn)) || extra.some(z => lc(z.label) === lc(sn))) continue;
+            extra.push({ label: sn, ok: false, key: x.id, whom: `«${sn}» — это ${x.el} (${x.tr})` });
+          }
+        }
+        return {
+          key: w.id, multi: true,
+          prompt: `<span class="mid greek" ${sayAttr(w.el)}>${esc(w.el)}</span><p class="sent greek" ${sayAttr(plain(e[0]))}>${hl(e[0])}</p>${trBox(e[1])}<p class="hint">Отметь все значения этого слова (их ${own.length === 1 ? 'может быть и одно' : 'несколько'})</p>`,
+          choices: shuffle([...own.map(sn => ({ label: sn, ok: true })), ...extra]),
+          answer: `${w.el} — ${own.join('; ')}`, greek: w.tr, html: wordFb(w, e),
+          say: [w.el, plain(e[0])], sayAfter: [w.el, plain(e[0])],
+        };
+      }
       const opts = shuffle([w, ...others(w, 3, x => x.ru, undefined, wordPool(o))]);
       return {
         key: w.id,

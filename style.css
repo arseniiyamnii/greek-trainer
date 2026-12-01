@@ -292,3 +292,6 @@ table.typ td small { font-size: 11px; color: var(--muted); }
 .exwrong div { padding: 6px 0; border-top: 1px solid var(--line); font-size: 15px; }
 .whom { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--surface); border: 1px dashed var(--bad); font-size: 15px; } .whom b { font-weight: 600; }
 .tro { margin-top: 6px; font-size: 16px; color: var(--muted); }
+.choices.multi button.sel { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.choices.multi button.sel::before { content: "✓ "; color: var(--accent); }
+.choices button.missed { border-style: dashed; border-color: var(--ok); }
