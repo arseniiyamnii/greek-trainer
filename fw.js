@@ -59,7 +59,7 @@ function others(w, n, keyFn, extra = () => true, pool = FW_WORDS) {
   return out;
 }
 
-const trBox = tr => `<details class="trd"><summary>транскрипция</summary><div>${esc(tr)}</div></details>`;
+const trBox = tr => `<div class="tro">${esc(tr)}</div>`;
 const exHtml = (e, withRu = true) => `<div class="exl" ${sayAttr(plain(e[0]))}><span class="greek">${hl(e[0])}</span> 🔊<br><small>${esc(e[1])}</small>${withRu ? `<br><span>${esc(e[2])}</span>` : ''}</div>`;
 const noteHtml = w => (w.note ? `<p class="fwnote">${esc(w.note)}</p>` : '');
 const wordFb = (w, e) => `<div class="fwfb">${exHtml(e)}${w.ex.filter(x => x !== e).slice(0, 1).map(x => exHtml(x)).join('')}${noteHtml(w)}</div>`;

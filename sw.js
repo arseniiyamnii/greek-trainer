@@ -1,4 +1,4 @@
-const CACHE = 'gt-v47.6';
+const CACHE = 'gt-v47.7';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'greek.js', 'data.js', 'fw.js', 'func.js', 'jokes.js', 'version.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
