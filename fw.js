@@ -28,6 +28,9 @@ for (const w of FW_WORDS) for (const s of w.syn || []) {
 }
 const clash = (a, b) => a.id === b.id || a.el === b.el || SYN[a.id]?.has(b.id);
 
+export const ANS = { key: 'ans', label: 'Ответ', values: [['pick', 'выбор'], ['type', 'ввод ✍️']] };
+const typeScope = o => (o.ans === 'type' ? 'type' : '');
+const synEls = w => [w.el, ...[...(SYN[w.id] || [])].map(id => BY_ID[id]?.el).filter(Boolean)];
 const LVL = { key: 'lvl', label: 'Уровень', values: [['1', 'база'], ['2', 'база+'], ['3', 'всё']] };
 const CAT = { key: 'cat', label: 'Тема', multi: true, values: [['all', 'все'], ...CATS.filter(([c]) => FW_WORDS.some(w => w.cat === c))] };
 const TBL = { key: 'tbl', label: 'Таблица', values: [['all', 'все'], ...FW_TABLES.map(t => [t.id, t.short || t.title])] };
@@ -208,7 +211,7 @@ export const FW_MODES = [
     },
   },
   {
-    ...wordModeBase, id: 'fwGreek', title: 'Как сказать', sub: 'смысл → греческое слово',
+    ...wordModeBase, options: [LVL, CAT, ANS], scopeExtra: typeScope, goals: [{ lvl: '3', cat: 'all', ans: 'pick' }], id: 'fwGreek', title: 'Как сказать', sub: 'смысл → греческое слово',
     gen(o, key) {
       const w = key ? BY_ID[key] : pick(wordPool(o)), e = pick(w.ex);
       const opts = shuffle([w, ...others(w, 3, x => x.el, x => x.ru !== w.ru)]);
@@ -216,13 +219,13 @@ export const FW_MODES = [
         key: w.id,
         prompt: `<span class="mid">${esc(w.ru)}</span><p class="hint">${CAT_NAME[w.cat] || ''} · «${esc(e[2])}»</p>`,
         choices: opts.map(x => ({ label: x.el, ok: x === w, greek: true })),
-        answer: `${w.el} — ${w.ru}`, greek: w.tr, html: wordFb(w, e),
+        answer: `${w.el} — ${w.ru}`, accept: synEls(w), greek: w.tr, html: wordFb(w, e),
         sayAfter: [w.el, plain(e[0])],
       };
     },
   },
   {
-    ...wordModeBase, id: 'fwListen', title: 'Слова на слух', sub: 'слово и фраза → выбери', listen: true,
+    ...wordModeBase, options: [LVL, CAT, ANS], scopeExtra: typeScope, goals: [{ lvl: '3', cat: 'all', ans: 'pick' }], id: 'fwListen', title: 'Слова на слух', sub: 'слово и фраза → выбери', listen: true,
     gen(o, key) {
       const w = key ? BY_ID[key] : pick(wordPool(o)), e = pick(w.ex);
       const opts = shuffle([w, ...others(w, 3, x => phon(x.el))]);
@@ -230,12 +233,12 @@ export const FW_MODES = [
         key: w.id,
         say: [w.el, plain(e[0])], sayAfter: [w.el, plain(e[0])],
         choices: opts.map(x => ({ label: x.el, ok: x === w, greek: true })),
-        answer: `${w.el} — ${w.ru}`, greek: w.tr, html: wordFb(w, e),
+        answer: `${w.el} — ${w.ru}`, accept: synEls(w), greek: w.tr, html: wordFb(w, e),
       };
     },
   },
   {
-    ...wordModeBase, id: 'fwGap', title: 'Вставь слово', sub: 'фраза с пропуском',
+    ...wordModeBase, options: [LVL, CAT, ANS], scopeExtra: typeScope, goals: [{ lvl: '3', cat: 'all', ans: 'pick' }], id: 'fwGap', title: 'Вставь слово', sub: 'фраза с пропуском',
     gen(o, key) {
       const w = key ? BY_ID[key] : pick(wordPool(o)), e = pick(w.ex);
       const first = e[0].trimStart().startsWith('[');
@@ -244,7 +247,7 @@ export const FW_MODES = [
         key: w.id,
         prompt: `<p class="sent greek big2">${gap(e[0])}</p><p class="hint">${esc(e[2])}</p>`,
         choices: opts.map(x => ({ label: first ? capLike(x.el, 'A') : x.el, ok: x === w, greek: true })),
-        answer: `${w.el} — ${w.ru}`, greek: w.tr, html: wordFb(w, e),
+        answer: `${w.el} — ${w.ru}`, accept: synEls(w), greek: w.tr, html: wordFb(w, e),
         sayAfter: plain(e[0]),
       };
     },
@@ -282,7 +285,7 @@ export const FW_MODES = [
     cheat: () => FW_TRAPS.map(tp => `<p><b class="greek">${esc(tp.a.el)} / ${esc(tp.b.el)}</b> — ${esc(tp.rule)}</p>`).join(''),
   },
   {
-    ...tableModeBase, id: 'tblFill', title: 'Таблицы: клетка', sub: 'заполни пустую клетку',
+    ...tableModeBase, options: [LVL, TBL, ANS], scopeExtra: typeScope, goals: [{ lvl: '3', tbl: 'all', ans: 'pick' }], id: 'tblFill', title: 'Таблицы: клетка', sub: 'заполни пустую клетку',
     gen(o, key) {
       const x = key ? cellByKey(key) : pick(tablePool(o)), { t, r, c, f } = x, e = t.ex[`${r}.${c}`];
       const all = [...new Set(t.cells.flat().filter(Boolean))].filter(v => v !== f);
@@ -291,13 +294,13 @@ export const FW_MODES = [
         key: `${t.id}:${r}.${c}`,
         prompt: `<p class="hint">${esc(t.title)}</p>${tableHtml(t, { r, c })}`,
         choices: opts.map(v => ({ label: v, ok: v === f, greek: true })),
-        answer: `${cellLabel(t, r, c)}: ${f}`, greek: t.tr ? t.tr[r][c] : '', html: cellFb(x, e),
+        accept: cellForms(f), answer: `${cellLabel(t, r, c)}: ${f}`, greek: t.tr ? t.tr[r][c] : '', html: cellFb(x, e),
         sayAfter: [cellForms(f)[0], plain(e[0])],
       };
     },
   },
   {
-    ...tableModeBase, id: 'tblPick', title: 'Таблицы: форма', sub: 'выбери форму в фразе',
+    ...tableModeBase, options: [LVL, TBL, ANS], scopeExtra: typeScope, goals: [{ lvl: '3', tbl: 'all', ans: 'pick' }], id: 'tblPick', title: 'Таблицы: форма', sub: 'выбери форму в фразе',
     gen(o, key) {
       const x = key ? cellByKey(key) : pick(tablePool(o)), { t, r, c, f } = x, e = t.ex[`${r}.${c}`];
       const surf = markText(e), own = cellForms(f).map(lc);
@@ -313,7 +316,7 @@ export const FW_MODES = [
         key: `${t.id}:${r}.${c}`,
         prompt: `<p class="sent greek big2">${gap(e[0])}</p><p class="lbl">${esc(t.title)}: ${esc(cellLabel(t, r, c))}</p><p class="hint">${esc(e[2])}</p>`,
         choices: opts.map(v => ({ label: capLike(v, surf), ok: v === lc(surf), greek: true })),
-        answer: `${surf} — ${cellLabel(t, r, c)}`, greek: t.tr ? t.tr[r][c] : '', html: cellFb(x, e),
+        accept: [surf, ...cellForms(f)], answer: `${surf} — ${cellLabel(t, r, c)}`, greek: t.tr ? t.tr[r][c] : '', html: cellFb(x, e),
         sayAfter: plain(e[0]),
       };
     },

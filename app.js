@@ -154,6 +154,29 @@ function digraphTable() {
   return `<table class="ref">${DIGRAPHS.map(d => `<tr><td class="greek lg" ${sayAttr(d.syl)}>${d.g}</td><td>${d.sound}${d.note ? `<br><small>${d.note}</small>` : ''}</td><td>${d.words.map(([w, ru]) => `<button class="chip" ${sayAttr([d.syl, w])}><span class="greek">${w}</span><small>${ru}</small></button>`).join('')}</td></tr>`).join('')}</table>`;
 }
 
+const tnorm = s => s.toLocaleLowerCase('el').normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').replace(/ς/g, 'σ').replace(/[^α-ω0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+const plainLow = s => s.toLocaleLowerCase('el').replace(/[^\p{L}\p{M}0-9 ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+const colloq = s => s.replace(/επτ/g, 'εφτ').replace(/οκτ/g, 'οχτ').replace(/εννέα/g, 'εννιά').replace(/εννεα/g, 'εννια');
+const numNorm = s => colloq(tnorm(s));
+const numExact = s => colloq(plainLow(s));
+function typedMatch(v, variants, norm = tnorm, exactNorm = plainLow) {
+  const nv = norm(v);
+  const ok = variants.some(x => norm(x) === nv);
+  const exact = variants.some(x => exactNorm(x) === exactNorm(v));
+  return { ok, acc: ok && exact };
+}
+const greekInput = ph => `<form class="inp typf"><input id="inp" lang="el" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${ph} · пусто = не знаю"><button>Проверить</button></form><p class="err" id="kbd" hidden>Включи греческую раскладку клавиатуры (Ελληνικά)</p>`;
+function bindGreekInput(onAnswer) {
+  const f = $('#answer form'), inp = $('#inp');
+  f.addEventListener('submit', e => {
+    e.preventDefault();
+    const v = inp.value.trim();
+    if (v && /[a-zа-яё]/i.test(v) && !/[α-ωά-ώ]/i.test(v)) { $('#kbd').hidden = false; return; }
+    if (!v) grade(false, null);
+    else onAnswer(v);
+  });
+  inp.focus();
+}
 const DIR = { key: 'dir', label: 'Режим', values: [['listen', 'Слушать'], ['read', 'Читать'], ['speak', 'Говорить']] };
 
 const RANGES = { 9: [0, 9], '10-20': [10, 20], 100: [0, 100], 1000: [100, 999], '1e4': [1000, 9999], '1e6': [1000, 999999], '1e7': [0, 9999999] };
@@ -295,7 +318,7 @@ const MODES = [
   },
   {
     id: 'numbers', group: 'Числа', title: 'Числа', sub: 'от нуля до 10 миллионов', kind: 'input', inputmode: 'numeric', placeholder: 'число',
-    options: [DIR, { key: 'range', label: 'Диапазон', values: [['9', '0–9'], ['10-20', '10–20'], ['100', '0–100'], ['1000', '100–999'], ['1e4', '1 000–9 999'], ['1e6', 'до 1 млн'], ['1e7', 'до 10 млн'], ['custom', 'свой']] }],
+    options: [{ ...DIR, values: [...DIR.values, ['write', 'Писать ✍️']] }, { key: 'range', label: 'Диапазон', values: [['9', '0–9'], ['10-20', '10–20'], ['100', '0–100'], ['1000', '100–999'], ['1e4', '1 000–9 999'], ['1e6', 'до 1 млн'], ['1e7', 'до 10 млн'], ['custom', 'свой']] }],
     defaults: { from: 0, to: 50, step: 1 },
     scopeOpts: ['dir'],
     need: 3,
@@ -351,7 +374,7 @@ const MODES = [
       if (key === undefined && o.step > 1) n = snapStep(n, o);
       const step = o.step > 1 ? o.step : 1;
       const norm = s => { const d = digits(s); return d && step > 1 && d.length < String(n).length ? String(+d * step) : d; };
-      return { key: n, step, norm, say: G.num(n), display: fmtInt(n), answer: step > 1 && n ? `${fmtInt(n)} (или ${fmtInt(n / step)} × ${fmtInt(step)})` : fmtInt(n), check: s => !!digits(s) && (digits(s) === String(n) || norm(s) === String(n)) };
+      return { key: n, step, norm, words: [G.num(n), G.num(n, 'f'), G.num(n, 'm')], say: G.num(n), display: fmtInt(n), answer: step > 1 && n ? `${fmtInt(n)} (или ${fmtInt(n / step)} × ${fmtInt(step)})` : fmtInt(n), check: s => !!digits(s) && (digits(s) === String(n) || norm(s) === String(n)) };
     },
     ref: () => ({
       placeholder: '147', inputmode: 'numeric',
@@ -920,6 +943,7 @@ function nextQuestion() {
     s.q = pickFresh(s);
     s.q.repeat = null;
   }
+  s.q.accentWarn = false;
   s.seen[s.q.key] = (s.seen[s.q.key] || 0) + 1;
   renderQuestion();
 }
@@ -949,6 +973,19 @@ function renderQuestion() {
       else { const ok = q.grade(v); grade(ok, ok ? '' : v); }
     });
     inp.focus();
+    return;
+  }
+  if (mode.kind === 'input' && session.opts.dir === 'write' && q.words) {
+    card.innerHTML = `<span class="mid">${esc(q.display)}</span><p class="hint">Напиши по-гречески словами</p>`;
+    ans.innerHTML = greekInput('словами, например είκοσι τρία');
+    bindGreekInput(v => { const m = typedMatch(v, q.words, numNorm, numExact); q.accentWarn = m.ok && !m.acc; grade(m.ok, m.ok ? '' : v); });
+    return;
+  }
+  if (mode.kind === 'choice' && session.opts.ans === 'type' && q.accept) {
+    card.innerHTML = listen ? `<div class="listen">🎧</div>${playButtons()}` : q.prompt + (q.say ? playButtons() : '');
+    ans.innerHTML = greekInput(listen ? 'напиши услышанное слово' : 'напиши по-гречески');
+    bindGreekInput(v => { const m = typedMatch(v, q.accept); q.accentWarn = m.ok && !m.acc; grade(m.ok, m.ok ? '' : v); });
+    if (cfg().autoplay && q.say) setTimeout(() => { if (session?.q === q && !session.answered) speak(q.say); }, 250);
     return;
   }
   const read = mode.kind === 'input' && session.opts.dir === 'read';
@@ -1026,6 +1063,7 @@ function showFeedback(ok, given, cheated = false) {
       ${head}
       <div class="ans">${esc(q.answer)}</div>
       ${greekText ? `<div class="gr greek">${esc(greekText)}</div>` : ''}
+      ${q.accentWarn ? '<p class="fwnote">Засчитано, но проверь ударение.</p>' : ''}
       ${typeof q.html === 'function' ? q.html() : q.html || ''}
       ${q.say || q.sayAfter ? playButtons() : ''}
       ${ok === null
@@ -1033,6 +1071,7 @@ function showFeedback(ok, given, cheated = false) {
         : `<button class="wide" data-act="next" id="nextBtn">Дальше</button>`}
     </div>`;
   const ans = $('#answer');
+  if ($('#inp') && ok !== null) $('#inp').disabled = true;
   if (mode.kind === 'choice') {
     const idk = $('.idk', ans);
     if (idk) idk.hidden = true;
