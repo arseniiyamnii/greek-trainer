@@ -276,3 +276,7 @@ table.typ td small { font-size: 11px; color: var(--muted); }
 .wcheat .muted { color: var(--muted); font-weight: 400; }
 .rel { padding: 8px 10px; margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
 .rel small { color: var(--muted); }
+.toast em { display: block; font-style: normal; font-size: 14px; color: var(--text); opacity: .85; }
+.toast b.joke { font-size: 17px; line-height: 1.3; }
+.toast span { display: block; }
+.ccard p.ctr { font-size: 14px; margin-top: -10px; opacity: .85; }
