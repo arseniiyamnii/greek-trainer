@@ -42,12 +42,14 @@ function wordPool(o) {
   return byLvl.length ? byLvl : inCat;
 }
 
-function others(w, n, keyFn, extra = () => true) {
-  const same = shuffle(FW_WORDS.filter(x => x.cat === w.cat));
-  const rest = shuffle(FW_WORDS.filter(x => x.cat !== w.cat));
+function others(w, n, keyFn, extra = () => true, pool = FW_WORDS) {
+  const inPool = new Set(pool);
+  const same = shuffle(pool.filter(x => x.cat === w.cat));
+  const rest = shuffle(pool.filter(x => x.cat !== w.cat));
+  const outside = shuffle(FW_WORDS.filter(x => !inPool.has(x)));
   const out = [];
   const keys = new Set([keyFn(w)]);
-  for (const x of [...same, ...rest]) {
+  for (const x of [...same, ...rest, ...outside]) {
     if (out.length >= n) break;
     const k = keyFn(x);
     if (keys.has(k) || clash(w, x) || !extra(x)) continue;
@@ -200,7 +202,7 @@ export const FW_MODES = [
     ...wordModeBase, id: 'fwMean', title: 'Что значит', sub: 'греческое слово → смысл',
     gen(o, key) {
       const w = key ? BY_ID[key] : pick(wordPool(o)), e = pick(w.ex);
-      const opts = shuffle([w, ...others(w, 3, x => x.ru)]);
+      const opts = shuffle([w, ...others(w, 3, x => x.ru, undefined, wordPool(o))]);
       return {
         key: w.id,
         prompt: `<span class="mid greek" ${sayAttr(w.el)}>${esc(w.el)}</span><p class="sent greek" ${sayAttr(plain(e[0]))}>${hl(e[0])}</p>${trBox(e[1])}`,
@@ -214,7 +216,7 @@ export const FW_MODES = [
     ...wordModeBase, options: [LVL, CAT, ANS], scopeExtra: typeScope, goals: [{ lvl: '3', cat: 'all', ans: 'pick' }], id: 'fwGreek', title: 'Как сказать', sub: 'смысл → греческое слово',
     gen(o, key) {
       const w = key ? BY_ID[key] : pick(wordPool(o)), e = pick(w.ex);
-      const opts = shuffle([w, ...others(w, 3, x => x.el, x => x.ru !== w.ru)]);
+      const opts = shuffle([w, ...others(w, 3, x => x.el, x => x.ru !== w.ru, wordPool(o))]);
       return {
         key: w.id,
         prompt: `<span class="mid">${esc(w.ru)}</span><p class="hint">${CAT_NAME[w.cat] || ''} · «${esc(e[2])}»</p>`,
@@ -228,7 +230,7 @@ export const FW_MODES = [
     ...wordModeBase, options: [LVL, CAT, ANS], scopeExtra: typeScope, goals: [{ lvl: '3', cat: 'all', ans: 'pick' }], id: 'fwListen', title: 'Слова на слух', sub: 'слово и фраза → выбери', listen: true,
     gen(o, key) {
       const w = key ? BY_ID[key] : pick(wordPool(o)), e = pick(w.ex);
-      const opts = shuffle([w, ...others(w, 3, x => phon(x.el))]);
+      const opts = shuffle([w, ...others(w, 3, x => phon(x.el), undefined, wordPool(o))]);
       return {
         key: w.id,
         say: [w.el, plain(e[0])], sayAfter: [w.el, plain(e[0])],
@@ -242,7 +244,7 @@ export const FW_MODES = [
     gen(o, key) {
       const w = key ? BY_ID[key] : pick(wordPool(o)), e = pick(w.ex);
       const first = e[0].trimStart().startsWith('[');
-      const opts = shuffle([w, ...others(w, 3, x => lc(x.el))]);
+      const opts = shuffle([w, ...others(w, 3, x => lc(x.el), undefined, wordPool(o))]);
       return {
         key: w.id,
         prompt: `<p class="sent greek big2">${gap(e[0])}</p><p class="hint">${esc(e[2])}</p>`,
