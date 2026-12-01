@@ -599,6 +599,26 @@ function modeDone(m) {
   return parts.length ? parts.reduce((a, b) => a + b, 0) / parts.length : null;
 }
 
+const progHist = load('gt.progHist', {});
+function forecastText(total) {
+  const today = dayKey();
+  progHist[today] = Math.max(progHist[today] || 0, total);
+  for (const k of Object.keys(progHist)) if ((Date.now() - new Date(k)) / 864e5 > 40) delete progHist[k];
+  save('gt.progHist', progHist);
+  if (total >= 0.999) return '🎓 Всё пройдено!';
+  const past = Object.keys(progHist).filter(k => k < today).sort();
+  const d = new Date(); d.setDate(d.getDate() - 7);
+  const base = past.find(k => k >= dayKey(d)) || past[past.length - 1];
+  if (!base) return '🔮 Прогноз появится завтра — нужна история хотя бы за день';
+  const days = Math.max(1, Math.round((new Date(today) - new Date(base)) / 864e5));
+  const rate = (total - progHist[base]) / days;
+  if (rate <= 0.00001) return '🔮 За последние дни прогресс не вырос — прогноз пока не посчитать';
+  const left = Math.ceil((1 - total) / rate);
+  const end = new Date(); end.setDate(end.getDate() + left);
+  const span = left < 60 ? `${left} ${plural(left, 'день', 'дня', 'дней')}` : left < 730 ? `${Math.round(left / 30)} мес.` : `${(left / 365).toFixed(1)} г.`;
+  return `🔮 При темпе ${days === 1 ? 'за последний день' : `за последние ${days} ${plural(days, 'день', 'дня', 'дней')}`} (+${(rate * 100).toFixed(1)}% в день) язык будет пройден примерно через ${span} — к ${end.toLocaleDateString('ru-RU')}`;
+}
+
 function overallHtml() {
   let sum = 0, wsum = 0;
   for (const m of MODES) {
@@ -608,12 +628,14 @@ function overallHtml() {
     wsum += w;
   }
   const total = wsum ? sum / wsum : 0;
+  const forecast = forecastText(total);
   const st = streak(), today = days[dayKey()] || 0;
   const pctS = `${total > 0 && total < 0.01 ? '<1' : Math.floor(total * 100)}%`;
   return `<div class="overall">
     <div class="ovtop"><b>Язык пройден на ${pctS}</b><span>🔥 ${st} ${plural(st, 'день', 'дня', 'дней')} подряд</span></div>
     <div class="bar"><i style="width:${(total * 100).toFixed(1)}%"></i></div>
     <div class="ovday">Сегодня: ${today} из ${dayGoal()} правильных${today >= dayGoal() ? ' ✓ стрик продлён' : ''}</div>
+    <div class="ovday">${forecast}</div>
   </div>`;
 }
 
