@@ -32,7 +32,7 @@ function save(key, val) {
   try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
 }
 
-const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true, toastSec: 5 }, load('gt.settings', {}));
+const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true, toastSec: 5, cheerEvery: 5, cheerGap: 60 }, load('gt.settings', {}));
 const stats = load('gt.stats', {});
 const items = load('gt.items', {});
 const modeOpts = load('gt.opts', {});
@@ -1002,8 +1002,11 @@ function streakMsg(run) {
   return pickMsg('streak', STREAK);
 }
 
+const cheerNext = () => { const n = cfg().cheerEvery; return Math.max(1, rnd(n - 1, n + 1)); };
+
 function cheer(ok, run, big) {
   if (!cfg().cheer) return;
+  cheerState.at = Date.now();
   const c = big ? streakMsg(run) : ok ? pickMsg('praise', PRAISE) : pickMsg('comfort', COMFORT);
   const sub = big ? `${run} ${plural(run, 'правильный', 'правильных', 'правильных')} подряд!` : c.gr ? c.ru : '';
   document.querySelector('.toast')?.remove();
@@ -1180,18 +1183,18 @@ function grade(ok, given, feedback = true) {
   cheerState.run = ok ? cheerState.run + 1 : 0;
   s.run = cheerState.run;
   cheerState.since++;
-  cheerState.next ||= rnd(4, 6);
+  cheerState.next ||= cheerNext();
   if (reached) {
     cheerState.since = 0;
-    cheerState.next = rnd(4, 6);
+    cheerState.next = cheerNext();
     celebrate();
   } else if (ok && s.run % 5 === 0) {
     cheerState.since = 0;
-    cheerState.next = rnd(4, 6);
+    cheerState.next = cheerNext();
     cheer(true, s.run, true);
-  } else if (cheerState.since >= cheerState.next) {
+  } else if (cheerState.since >= cheerState.next && Date.now() - (cheerState.at || 0) >= cfg().cheerGap * 1000) {
     cheerState.since = 0;
-    cheerState.next = rnd(4, 6);
+    cheerState.next = cheerNext();
     cheer(ok, s.run, false);
   }
   save('gt.cheer', cheerState);
@@ -1324,6 +1327,8 @@ async function offlineStatus() {
   } catch { el.textContent = ''; }
 }
 
+const fmtGap = s => (s === 0 ? 'без ограничения' : `раз в ${s < 60 ? `${s} с` : `${Math.floor(s / 60)} мин${s % 60 ? ` ${s % 60} с` : ''}`}`);
+
 function renderSettings(modeId) {
   const mode = MODES.find(m => m.id === modeId);
   title.textContent = mode ? `Настройки: ${mode.title}` : 'Общие настройки';
@@ -1352,7 +1357,14 @@ function renderSettings(modeId) {
       <label class="row"><input type="checkbox" id="waitSpeech" ${c.waitSpeech ? 'checked' : ''}> Не переключать, пока идёт озвучка${mark('waitSpeech')}</label>
       <label class="row"><input type="checkbox" id="varyRepeat" ${c.varyRepeat ? 'checked' : ''}> Новый пример при повторе ошибки${mark('varyRepeat')}</label>
       <p class="hint">Ошибка встаёт в круг из ${RING_SIZE} заданий и повторяется каждые ${RING_SIZE} вопросов, пока не ответишь правильно ${RING_HITS} раза подряд. Если галочка снята — повторяется та же фраза; если стоит — то же слово в другом примере (где примеры есть).</p>
-      <label class="row"><input type="checkbox" id="cheer" ${c.cheer ? 'checked' : ''}> Подбадривать каждые 4–6 ответов${mark('cheer')}</label>
+      <label class="row"><input type="checkbox" id="cheer" ${c.cheer ? 'checked' : ''}> Подбадривать${mark('cheer')}</label>
+      <label>Табличка примерно каждые <b id="cheerEveryV">${c.cheerEvery}</b> ответов${mark('cheerEvery')}
+        <input type="range" id="cheerEvery" min="2" max="30" step="1" value="${c.cheerEvery}">
+      </label>
+      <label>Не чаще чем: <b id="cheerGapV">${fmtGap(c.cheerGap)}</b>${mark('cheerGap')}
+        <input type="range" id="cheerGap" min="0" max="600" step="15" value="${c.cheerGap}">
+      </label>
+      <p class="hint">Таблички за серию правильных подряд (5, 10, 15…) показываются всегда.</p>
       <label class="row"><input type="checkbox" id="cheerSound" ${c.cheerSound ? 'checked' : ''}> Звуки и фанфары${mark('cheerSound')}</label>
       <label>Сколько держатся таблички: <b id="toastV">${c.toastSec} с</b>${mark('toastSec')}
         <input type="range" id="toastSec" min="1" max="15" step="1" value="${c.toastSec}">
@@ -1386,6 +1398,8 @@ function renderSettings(modeId) {
   $('#waitSpeech').onchange = e => set('waitSpeech', e.target.checked);
   $('#varyRepeat').onchange = e => set('varyRepeat', e.target.checked);
   $('#cheer').onchange = e => set('cheer', e.target.checked);
+  $('#cheerEvery').oninput = e => { set('cheerEvery', +e.target.value); $('#cheerEveryV').textContent = e.target.value; cheerState.next = 0; };
+  $('#cheerGap').oninput = e => { set('cheerGap', +e.target.value); $('#cheerGapV').textContent = fmtGap(+e.target.value); };
   $('#toastSec').oninput = e => { set('toastSec', +e.target.value); $('#toastV').textContent = `${e.target.value} с`; };
   if (!mode) $('#testCeleb').onclick = () => celebrate(true);
   $('#cheerSound').onchange = e => { set('cheerSound', e.target.checked); if (e.target.checked) fanfare(); };
