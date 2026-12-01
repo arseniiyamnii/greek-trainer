@@ -2,6 +2,7 @@ import * as G from './greek.js';
 import { LETTERS, DIGRAPHS, WORDS } from './data.js';
 import { VERSION } from './version.js';
 import { FW_MODES } from './fw.js';
+import { STREAK_N, STREAK_ANY } from './jokes.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
@@ -983,9 +984,27 @@ function celebrate(force) {
   if (cfg().cheerSound || force) bigFanfare();
 }
 
+const usedMsg = load('gt.usedMsg', {});
+function pickMsg(id, list) {
+  const used = new Set(usedMsg[id] || []);
+  let free = list.map((_, i) => i).filter(i => !used.has(i));
+  if (!free.length) { used.clear(); free = list.map((_, i) => i); }
+  const i = pick(free);
+  used.add(i);
+  usedMsg[id] = [...used];
+  save('gt.usedMsg', usedMsg);
+  return list[i];
+}
+function streakMsg(run) {
+  const own = STREAK_N[run];
+  if (own && Math.random() < 0.75) return J_(pickMsg(`n${run}`, own));
+  if (Math.random() < 0.5) return J_(pickMsg('nany', STREAK_ANY)(run));
+  return pickMsg('streak', STREAK);
+}
+
 function cheer(ok, run, big) {
   if (!cfg().cheer) return;
-  const c = pick(big ? STREAK : ok ? PRAISE : COMFORT);
+  const c = big ? streakMsg(run) : ok ? pickMsg('praise', PRAISE) : pickMsg('comfort', COMFORT);
   const sub = big ? `${run} ${plural(run, 'правильный', 'правильных', 'правильных')} подряд!` : c.gr ? c.ru : '';
   document.querySelector('.toast')?.remove();
   const t = document.createElement('div');
