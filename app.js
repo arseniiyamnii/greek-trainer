@@ -711,6 +711,7 @@ function renderMode(mode) {
       <div id="extra"></div>
     </div>
     <div class="score"><span id="rep"></span><span id="progress"></span><a class="reflink" href="#/ref/${mode.id}">📖 Словарь</a></div>
+    ${examable(mode) ? `<div class="exambar"><button class="exbtn" data-act="exam">📝 Экзамен по группе</button></div>` : ''}
     <div class="card" id="card"></div>
     <div id="answer"></div>
     <div id="feedback"></div>
@@ -734,6 +735,7 @@ function renderMode(mode) {
       save('gt.opts', modeOpts);
       session.ring = newRing();
       session.seen = {};
+      stopExam();
       syncSegs();
       renderExtra();
       const cd = $('#cheat > div');
@@ -778,8 +780,57 @@ function syncSegs() {
   });
 }
 
+function examable(mode) {
+  return !!(mode.keyed && mode.units && !mode.record);
+}
+
+function startExam() {
+  const s = session;
+  const units = s.mode.units(s.opts);
+  if (!units.length) return;
+  if (!confirm(`Экзамен: ${units.length} ${plural(units.length, 'карточка', 'карточки', 'карточек')} подряд в случайном порядке, без повторов и подсказок.\nВерные ответы станут «выученными», ошибки — «невыученными». Начать?`)) return;
+  s.exam = { queue: shuffle(units), i: 0, ok: 0, bad: 0, wrong: [] };
+  s.ring = newRing();
+  nextQuestion();
+}
+
+function stopExam() {
+  const s = session;
+  s.exam = null;
+}
+
+function renderExamResult() {
+  const s = session, e = s.exam;
+  const total = e.ok + e.bad, pc = total ? Math.round((100 * e.ok) / total) : 0;
+  stopExam();
+  $('#rep').innerHTML = '';
+  $('#answer').innerHTML = '';
+  $('#feedback').innerHTML = '';
+  $('#card').innerHTML = `<div class="exres">
+    <div class="cicon">${pc >= 90 ? '🏆' : pc >= 70 ? '🎉' : pc >= 50 ? '💪' : '🌱'}</div>
+    <h3>Экзамен завершён</h3>
+    <div class="exscore">${pc}%</div>
+    <p>✓ ${e.ok} правильно · ✗ ${e.bad} ${plural(e.bad, 'ошибка', 'ошибки', 'ошибок')}</p>
+    ${e.wrong.length ? `<details class="exwrong"><summary>Ошибки (${e.wrong.length})</summary>${e.wrong.map(w => `<div>${esc(w)}</div>`).join('')}</details>` : '<p>Без единой ошибки!</p>'}
+    <button class="wide" data-act="examAgain">📝 Ещё раз</button>
+    <button class="wide ghost2" data-act="next">Продолжить обычный режим</button>
+  </div>`;
+  updateScore();
+  if (cfg().cheerSound) (pc >= 70 ? bigFanfare : soft)();
+}
+
 function updateScore() {
   const s = session;
+  const bar = $('.exambar');
+  if (bar && bar.dataset.on !== String(!!s.exam)) {
+    bar.dataset.on = String(!!s.exam);
+    bar.innerHTML = s.exam ? `<button class="exbtn stop" data-act="examStop">✕ Прервать экзамен</button>` : `<button class="exbtn" data-act="exam">📝 Экзамен по группе</button>`;
+  }
+  if (s.exam) {
+    $('#rep').innerHTML = `<span class="exstat">📝 ${Math.min(s.exam.i, s.exam.queue.length)}/${s.exam.queue.length} · ✓ ${s.exam.ok} ✗ ${s.exam.bad}</span>`;
+    $('#progress').textContent = progressText(s.mode, s.opts);
+    return;
+  }
   $('#rep').innerHTML = [s.q?.repeat ? '↻ повтор' : '', s.cheated && !s.done ? '<span class="peek">👀 подсмотрено</span>' : ''].filter(Boolean).join(' ');
   $('#progress').textContent = `${progressText(s.mode, s.opts)}${s.total ? ` · ✓ ${s.ok}/${s.total}` : ''}`;
 }
@@ -929,8 +980,12 @@ function nextQuestion() {
   const ch = $('#cheat');
   if (ch) ch.open = false;
   s.slot = (s.count - 1) % RING_SIZE;
-  const r = s.ring[s.slot];
-  if (r) {
+  const r = s.exam ? null : s.ring[s.slot];
+  if (s.exam) {
+    if (s.exam.i >= s.exam.queue.length) return renderExamResult();
+    s.q = s.mode.gen(s.opts, s.exam.queue[s.exam.i++]);
+    s.q.repeat = null;
+  } else if (r) {
     let nq = null;
     if (cfg().varyRepeat && s.mode.keyed) {
       for (let i = 0; i < 6 && (!nq || nq.prompt === r.q.prompt); i++) nq = s.mode.gen(s.opts, r.key);
@@ -1018,8 +1073,11 @@ function grade(ok, given, feedback = true) {
   s.total++;
   if (ok) s.ok++;
   const q = s.q;
-  const r = s.ring[s.slot];
-  if (r && q.repeat === r) {
+  const r = s.exam ? null : s.ring[s.slot];
+  if (s.exam) {
+    if (ok) s.exam.ok++;
+    else { s.exam.bad++; s.exam.wrong.push(q.answer); }
+  } else if (r && q.repeat === r) {
     if (!ok) r.hits = 0;
     else if (++r.hits >= RING_HITS) s.ring[s.slot] = null;
   } else if (!ok) {
@@ -1029,7 +1087,11 @@ function grade(ok, given, feedback = true) {
   st.total++;
   if (ok) st.ok++;
   save('gt.stats', stats);
-  recordItem(s.mode, s.opts, q, ok, given, cheated);
+  if (s.exam) {
+    const sc = (items[scopeId(s.mode, s.opts)] ||= {});
+    sc[q.key] = ok ? Math.max(sc[q.key] || 0, s.mode.need || 2) : 0;
+    save('gt.items', items);
+  } else recordItem(s.mode, s.opts, q, ok, given, cheated);
   const reached = ok ? bumpDay() : false;
   cheerState.run = ok ? cheerState.run + 1 : 0;
   s.run = cheerState.run;
@@ -1137,6 +1199,9 @@ view.addEventListener('click', e => {
   if (act === 'play') speak(what);
   else if (act === 'slow') speak(what, 0.6);
   else if (act === 'next') nextQuestion();
+  else if (act === 'exam') startExam();
+  else if (act === 'examAgain') { session.exam = null; startExam(); }
+  else if (act === 'examStop') { if (confirm('Прервать экзамен? Уже данные ответы сохранятся.')) { stopExam(); nextQuestion(); } }
   else if (act === 'idk' && !session.done) grade(false, null);
   else if (act === 'reveal') { session.done = false; showFeedback(null); }
   else if (act === 'know' || act === 'dontknow') {
