@@ -51,6 +51,7 @@ function cacheCounts(id) {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') for (const id of saveTimers.keys()) persist(id);
 });
+addEventListener('hashchange', () => stopSound());
 window.__beforeNativeReload = () => Promise.all([...saveTimers.keys()].map((id) => persist(id)));
 
 function client(acc) {
@@ -323,7 +324,7 @@ async function renderStudy(acc, did) {
     ui.view.querySelector('#undo')?.addEventListener('click', () => { col.undo(undo); undo = null; show(); });
     const reveal = () => {
       face.replaceChildren(cardFrame(as.html, r.css));
-      soundButtons(as.sounds);
+      soundButtons(as.sounds, qs.sounds);
       const iv = previewIntervals(card, col.ctxFor(card), col.useFsrs);
       ui.view.querySelector('#act').innerHTML = `<div class="anki-ans">${['Снова', 'Трудно', 'Хорошо', 'Легко'].map((l, i) => `<button data-r="${i + 1}" class="a${i + 1}"><small>${iv[i]}</small>${l}</button>`).join('')}</div>`;
       ui.view.querySelectorAll(".anki-ans button").forEach((b) => b.onclick = () => answer(+b.dataset.r));
@@ -339,17 +340,7 @@ async function renderStudy(acc, did) {
     ui.view.querySelector('#showA').onclick = reveal;
     document.onkeydown = (e) => { if (location.hash.includes('/study/') && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) keys(e); };
   };
-  const soundButtons = (list) => {
-    const box = ui.view.querySelector('#snd');
-    box.innerHTML = '';
-    for (const f of list) {
-      const b = document.createElement('button');
-      b.textContent = '🔊';
-      b.disabled = true;
-      mediaUrl(acc, f).then((u) => { if (!u) return; b.disabled = false; b.onclick = () => new Audio(u).play().catch(() => {}); });
-      box.append(b);
-    }
-  };
+  const soundButtons = (list, skip = []) => soundBox(acc, ui.view.querySelector('#snd'), list, skip);
   show();
 }
 
@@ -434,6 +425,32 @@ async function renderSettings(acc) {
   };
 }
 
+let player = null;
+function stopSound() { if (player) { player.pause(); player = null; } }
+async function soundBox(acc, box, list, skip = [], fixHref = null) {
+  stopSound();
+  box.innerHTML = '';
+  const urls = await Promise.all(list.map((f) => mediaUrl(acc, f)));
+  let missing = 0;
+  list.forEach((f, i) => {
+    const b = document.createElement('button');
+    b.textContent = '🔊';
+    if (urls[i]) b.onclick = () => { stopSound(); player = new Audio(urls[i]); player.play().catch(() => {}); };
+    else { b.disabled = true; missing++; }
+    box.append(b);
+  });
+  if (missing && fixHref) box.insertAdjacentHTML('beforeend', `<a class="hint" href="${fixHref}">нет звука — загрузить медиа</a>`);
+  const auto = urls.filter((u, i) => u && !skip.includes(list[i]));
+  const playAt = (i) => {
+    if (i >= auto.length) return;
+    const a = new Audio(auto[i]);
+    player = a;
+    a.onended = () => { if (player === a) playAt(i + 1); };
+    a.play().catch(() => {});
+  };
+  playAt(0);
+}
+
 const mediaUrls = new Map();
 async function mediaUrl(acc, name) {
   const key = `${acc.id}/${name}`;
@@ -460,6 +477,19 @@ function pickFile(cb) {
   inp.type = 'file';
   inp.onchange = () => { if (inp.files[0]) cb(inp.files[0]); };
   inp.click();
+}
+
+async function importMedia(id, file, msg) {
+  msg('Читаю файл…');
+  const pkg = readPackage(new Uint8Array(await file.arrayBuffer()));
+  let i = 0;
+  for (const m of pkg.media) {
+    if (++i % 20 === 0) msg(`Медиафайлы: ${i} из ${pkg.media.length}`);
+    await putMedia(id, m.name, new Blob([m.data], { type: mimeOf(m.name) }));
+    const k = `${id}/${m.name}`;
+    if (mediaUrls.has(k) && !mediaUrls.get(k)) mediaUrls.delete(k);
+  }
+  return pkg.media.length;
 }
 
 async function importInto(id, file, msg) {
@@ -634,7 +664,7 @@ async function renderDroidStudy(acc, did) {
       ui.view.innerHTML = `<div class="card"><div class="mid">🎉</div><p>На сегодня в этой колоде всё.</p></div><a class="wide btnlink2" href="#/anki/${acc.id}">К колодам</a>`;
       return;
     }
-    const qs = sounds(card.question), as = sounds(card.answer);
+    const qs = sounds(await withMedia(acc, card.question)), as = sounds(await withMedia(acc, card.answer));
     const started = Date.now();
     ui.view.innerHTML = `<div class="score">${deck ? `<span class="new">${deck.new}</span> · <span class="lrn">${deck.learn}</span> · <span class="rev">${deck.review}</span>` : ''}<button class="reflink" id="bury" style="margin-left:auto">⏭ Отложить</button></div>
       <div class="anki-card" id="face"></div>
@@ -642,7 +672,7 @@ async function renderDroidStudy(acc, did) {
       <div id="act"><button class="wide" id="showA">Показать ответ</button></div>`;
     const face = ui.view.querySelector('#face');
     face.append(cardFrame(qs.html, ''));
-    const snd = (list) => { ui.view.querySelector('#snd').innerHTML = list.map(() => '<button disabled title="Звук из AnkiDroid недоступен">🔊</button>').join(''); };
+    const snd = (list, skip = []) => soundBox(acc, ui.view.querySelector('#snd'), list, skip, `#/anki/${acc.id}/settings`);
     snd(qs.sounds);
     const act = async (fn) => {
       if (busyAns) return;
@@ -654,7 +684,7 @@ async function renderDroidStudy(acc, did) {
     ui.view.querySelector('#bury').onclick = () => act(() => droid.bury(c));
     const reveal = () => {
       face.replaceChildren(cardFrame(as.html, ''));
-      snd(as.sounds);
+      snd(as.sounds, qs.sounds);
       const labels = c.buttons === 2 ? ['Снова', 'Хорошо'] : c.buttons === 3 ? ['Снова', 'Хорошо', 'Легко'] : ['Снова', 'Трудно', 'Хорошо', 'Легко'];
       const cls = c.buttons === 2 ? ['a1', 'a3'] : c.buttons === 3 ? ['a1', 'a3', 'a4'] : ['a1', 'a2', 'a3', 'a4'];
       ui.view.querySelector('#act').innerHTML = `<div class="anki-ans">${labels.map((l, i) => `<button data-r="${i + 1}" class="${cls[i]}"><small>${esc(c.times[i] || '')}</small>${l}</button>`).join('')}</div>`;
@@ -678,13 +708,22 @@ async function renderDroidSettings(acc) {
     ${formRow('Название блока', `<input id="sName" value="${esc(acc.name)}">`)}
     <p>Колоды AnkiDroid в этом блоке (ничего не выбрано — все):</p>
     ${roots.map((d) => `<label class="row"><input type="checkbox" value="${d.id}" ${acc.decks?.includes(d.id) ? 'checked' : ''}> ${esc(d.name)}</label>`).join('') || '<p class="hint">Список колод недоступен</p>'}
+    <h3>Звук и картинки</h3>
+    <p class="hint">Android не даёт другим приложениям читать медиа AnkiDroid. Экспортируй колоду в AnkiDroid (⋮ у колоды → Экспорт, с медиа) и загрузи файл сюда один раз — повторить, когда появятся новые карточки с медиа.</p>
+    <button class="wide ghost2" id="sMedia">📥 Загрузить медиа из .apkg/.colpkg</button>
+    <p class="hint" id="syncMsg"></p>
     <button class="wide ghost" id="sDel">Убрать блок</button>
     <p class="hint">Убирается только плитка здесь — в AnkiDroid ничего не удаляется.</p></div>`;
   const $ = (s) => ui.view.querySelector(s);
   $('#sName').onchange = (e) => { updateAccount(acc.id, { name: e.target.value.trim() || acc.name }); ui.title('Настройки · ' + (e.target.value.trim() || acc.name)); };
   ui.view.querySelectorAll('input[type=checkbox]').forEach((cb) => cb.onchange = () => updateAccount(acc.id, { decks: [...ui.view.querySelectorAll('input[type=checkbox]:checked')].map((c) => c.value) }));
-  $('#sDel').onclick = () => {
+  $('#sMedia').onclick = () => pickFile(async (file) => {
+    const msg = (t) => { $('#syncMsg').textContent = t; };
+    try { const n = await importMedia(acc.id, file, msg); msg(`✓ Загружено медиафайлов: ${n}`); } catch (e) { msg('Ошибка: ' + e.message); }
+  });
+  $('#sDel').onclick = async () => {
     if (!confirm(`Убрать блок «${acc.name}»?`)) return;
+    await deleteAccountData(acc.id).catch(() => {});
     saveAccounts(accounts().filter((a) => a.id !== acc.id));
     location.replace('#/hub');
   };
