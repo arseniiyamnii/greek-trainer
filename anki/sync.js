@@ -6,9 +6,10 @@ export const ANKIWEB = 'https://sync.ankiweb.net/';
 const SV = 11;
 
 export class SyncError extends Error {
-  constructor(status, text) {
-    super(status === 403 ? 'Неверный логин или пароль, либо вход устарел — войди заново' : `HTTP ${status}: ${text}`);
+  constructor(status, text, step = '', extra = '') {
+    super(status === 403 ? 'Неверный логин или пароль, либо вход устарел — войди заново' : `HTTP ${status} на шаге ${step}${text ? `: ${text}` : ''}${extra ? ` (${extra})` : ''}`);
     this.status = status;
+    this.step = step;
   }
 }
 
@@ -30,10 +31,10 @@ async function rawPost(url, headers, body) {
   const N = nativeHttp();
   if (N) {
     const r = await N.request({ url, method: 'POST', headers, body: b64(body), timeout: 600000 });
-    return { status: r.status, url: r.url || url, body: unb64(r.body) };
+    return { status: r.status, url: r.url || url, body: unb64(r.body), location: r.headers?.location || '', redirects: r.redirects || [] };
   }
   const r = await fetch(url, { method: 'POST', headers, body });
-  return { status: r.status, url: r.url || url, body: new Uint8Array(await r.arrayBuffer()) };
+  return { status: r.status, url: r.url || url, body: new Uint8Array(await r.arrayBuffer()), location: r.headers.get('location') || '', redirects: [] };
 }
 
 export class SyncClient {
@@ -49,7 +50,10 @@ export class SyncClient {
     const url = (base || this.base) + path;
     const headers = { 'anki-sync': JSON.stringify({ v: SV, k: this.hkey, c: CLIENT, s: this.skey }), 'content-type': 'application/octet-stream' };
     const r = await rawPost(url, headers, body);
-    if (r.status < 200 || r.status >= 300) throw new SyncError(r.status, td.decode(r.body).slice(0, 300));
+    if (r.status < 200 || r.status >= 300) {
+      const extra = [r.location && `→ ${r.location}`, r.redirects.length && `переходы: ${r.redirects.join(' | ')}`].filter(Boolean).join('; ');
+      throw new SyncError(r.status, td.decode(r.body).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200), path, extra);
+    }
     if (!base && r.url && r.url !== url && r.url.endsWith(path)) {
       this.base = r.url.slice(0, r.url.length - path.length);
       this.onEndpoint(this.base);
