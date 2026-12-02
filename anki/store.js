@@ -43,3 +43,12 @@ export async function deleteAccountData(id) {
 }
 export const getMedia = (id, name) => tx('media', 'readonly', (s) => s.get(`${id}/${name}`));
 export const putMedia = (id, name, blob) => tx('media', 'readwrite', (s) => s.put(blob, `${id}/${name}`));
+export async function listMedia(id) {
+  const range = IDBKeyRange.bound(id + '/', id + '/￿');
+  const keys = await tx('media', 'readonly', (s) => s.getAllKeys(range));
+  const vals = await tx('media', 'readonly', (s) => s.getAll(range));
+  return keys.map((k, i) => ({ name: k.slice(id.length + 1), blob: vals[i] }));
+}
+export async function clearMedia(id) {
+  await tx('media', 'readwrite', (s) => s.delete(IDBKeyRange.bound(id + '/', id + '/￿')));
+}

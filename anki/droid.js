@@ -1,0 +1,60 @@
+const PKG = 'com.ichi2.anki';
+const BASE = `content://${PKG}.flashcards`;
+
+export const plugin = () => globalThis.Capacitor?.Plugins?.Content || null;
+
+export class DroidError extends Error {}
+
+function wrap(e) {
+  const m = String(e?.message || e);
+  if (/SecurityException|permission/i.test(m)) return new DroidError('AnkiDroid не дал доступ. Разреши приложению «Учёба» доступ к базе AnkiDroid (кнопка ниже или Настройки Android → Приложения → Учёба → Разрешения).');
+  if (/storage is not configured|NullPointer|Unknown URI|Failed to find provider|IllegalArgument.*Unknown/i.test(m)) return new DroidError('AnkiDroid не отвечает. Открой AnkiDroid один раз, чтобы он загрузил коллекцию, и вернись.');
+  return new DroidError('AnkiDroid: ' + m);
+}
+
+async function q(path, opts = {}) {
+  try { return (await plugin().query({ uri: `${BASE}/${path}`, ...opts })).rows; } catch (e) { throw wrap(e); }
+}
+
+export async function status() {
+  const p = plugin();
+  if (!p) return { native: false };
+  const r = await p.appInfo({ package: PKG });
+  return { native: true, installed: r.installed, version: r.version, permission: r.permission };
+}
+
+export async function requestAccess() {
+  return (await plugin().requestAnkiPermission()).permission;
+}
+
+export async function decks() {
+  const rows = await q('decks');
+  return rows.map((r) => {
+    let c = [0, 0, 0];
+    try { c = JSON.parse(r.deck_count); } catch {}
+    return { id: String(r.deck_id), name: r.deck_name, dyn: r.deck_dyn === '1' || r.deck_dyn === 'true', learn: +c[0] || 0, review: +c[1] || 0, new: +c[2] || 0 };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function next(did) {
+  const rows = await q('schedule', { selection: 'limit=?,deckID=?', selectionArgs: ['1', String(did)] });
+  const r = rows[0];
+  if (!r) return null;
+  let times = [];
+  try { times = JSON.parse(r.next_review_times); } catch {}
+  return { nid: String(r.note_id), ord: String(r.ord), buttons: +r.button_count || 4, times };
+}
+
+export async function card(nid, ord) {
+  const rows = await q(`notes/${nid}/cards/${ord}`, { projection: ['question', 'answer', 'deck_id', 'card_name'] });
+  return rows[0] || null;
+}
+
+async function upd(values) {
+  try { return (await plugin().update({ uri: `${BASE}/schedule`, values })).count; } catch (e) { throw wrap(e); }
+}
+export const answer = (c, ease, ms) => upd({ note_id: c.nid, ord: c.ord, answer_ease: String(ease), time_taken: String(Math.max(0, Math.round(ms))) });
+export const bury = (c) => upd({ note_id: c.nid, ord: c.ord, buried: '1' });
+
+export const openApp = () => plugin().launch({ package: PKG });
+export const sync = () => plugin().launch({ package: PKG, action: `${PKG}.DO_SYNC` });

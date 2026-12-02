@@ -2,7 +2,9 @@ import { Db } from './db.js';
 import { Col, NeedFullSync } from './col.js';
 import { SyncClient, SyncError, ANKIWEB, nativeHttp } from './sync.js';
 import { previewIntervals } from './sched.js';
-import { accounts, account, saveAccounts, updateAccount, getCol, putCol, deleteAccountData } from './store.js';
+import { accounts, account, saveAccounts, updateAccount, getCol, putCol, deleteAccountData, getMedia, putMedia, listMedia, clearMedia } from './store.js';
+import { readPackage, writePackage } from './pkg.js';
+import * as droid from './droid.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const cols = new Map();
@@ -62,11 +64,22 @@ const transportOk = (acc) => !!nativeHttp() || (acc.server && !/ankiweb\.net/.te
 export function render(parts, ctx) {
   ui = ctx;
   const [id, viewName, arg] = parts;
-  if (!id || id === 'new') return renderNew();
+  if (!id || id === 'new') {
+    ui.settings(null);
+    if (viewName === 'web') return renderNew();
+    if (viewName === 'file') return renderNewFile();
+    if (viewName === 'droid') return renderNewDroid();
+    return renderChoose();
+  }
   const acc = account(id);
   if (!acc) { ctx.view.innerHTML = '<p>Такого Anki-блока нет.</p><a class="btnlink" href="#/hub">К выбору</a>'; ctx.title('Anki'); return; }
   ctx.title(acc.name);
   ctx.settings(`#/anki/${acc.id}/settings`);
+  if (acc.kind === 'ankidroid') {
+    if (viewName === 'study') return renderDroidStudy(acc, arg);
+    if (viewName === 'settings') return renderDroidSettings(acc);
+    return renderDroidDecks(acc);
+  }
   if (viewName === 'study') return renderStudy(acc, +arg);
   if (viewName === 'add') return renderAdd(acc);
   if (viewName === 'settings') return renderSettings(acc);
@@ -76,8 +89,20 @@ export function render(parts, ctx) {
 
 function formRow(label, html) { return `<label>${label}${html}</label>`; }
 
-function renderNew() {
+const isWeb = (acc) => !acc.kind || acc.kind === 'ankiweb';
+
+function renderChoose() {
   ui.title('Подключить Anki');
+  const native = !!droid.plugin();
+  ui.view.innerHTML = `<div class="tiles">
+    <a class="tile" href="#/anki/new/droid"><b>📱 AnkiDroid</b><span>${native ? 'Учить колоды из AnkiDroid на этом телефоне. Ответы сразу записываются в AnkiDroid, синхронизацию с AnkiWeb делает он.' : 'Доступно только в приложении «Учёба» на телефоне.'}</span><i>&nbsp;</i></a>
+    <a class="tile" href="#/anki/new/file"><b>📦 Из файла</b><span>Импорт .apkg или .colpkg (экспорт из AnkiDroid или Anki). Прогресс хранится здесь, обратно — экспортом файла.</span><i>&nbsp;</i></a>
+    <a class="tile" href="#/anki/new/web"><b>☁️ AnkiWeb</b><span>Вход по логину и паролю. Сейчас AnkiWeb отклоняет неизвестные приложения — может не заработать.</span><i>&nbsp;</i></a>
+  </div>`;
+}
+
+function renderNew() {
+  ui.title('Подключить AnkiWeb');
   ui.settings(null);
   const noNative = !nativeHttp();
   ui.view.innerHTML = `<div class="settings anki-form">
@@ -156,6 +181,14 @@ async function renderDecks(acc) {
     return `<a class="deck" href="#/anki/${acc.id}/study/${d.id}" style="padding-left:${12 + depth * 18}px"><span>${esc(d.name.split('::').pop())}</span><b class="n new">${c.new}</b><b class="n lrn">${c.learn}</b><b class="n rev">${c.review}</b></a>`;
   }).join('');
   const pending = col.pendingCount();
+  if (!isWeb(acc)) {
+    ui.view.innerHTML = `<div class="syncbar"><span>Из файла${acc.imported ? ' · ' + esc(acc.imported) : ''}</span><a class="reflink" href="#/anki/${acc.id}/settings">⇅ Импорт / экспорт</a></div>
+      <div class="decks"><div class="deck head"><span>Колода</span><b class="n new">Нов</b><b class="n lrn">Изуч</b><b class="n rev">Повт</b></div>${rows || '<p class="hint">Колод нет</p>'}</div>
+      <a class="wide btnlink2" href="#/anki/${acc.id}/add">➕ Добавить карточку</a>
+      <p class="hint">${col.useFsrs ? 'Планировщик: FSRS' : 'Планировщик: SM-2'} · карточек: ${col.val('select count() from cards')}</p>`;
+    cacheCounts(acc.id);
+    return;
+  }
   ui.view.innerHTML = `<div class="syncbar"><span id="syncState">${syncStateText(acc, pending)}</span><button id="syncBtn" ${transportOk(acc) ? '' : 'disabled'}>🔄 Синхр.</button></div>
     <p class="hint" id="syncMsg"></p>
     <div class="decks"><div class="deck head"><span>Колода</span><b class="n new">Нов</b><b class="n lrn">Изуч</b><b class="n rev">Повт</b></div>${rows || '<p class="hint">Колод нет</p>'}</div>
@@ -267,7 +300,7 @@ async function renderStudy(acc, did) {
   ui.title(deck ? deck.name.split('::').pop() : acc.name);
   let undo = null;
   let last = 0;
-  const show = (skip = 0) => {
+  const show = async (skip = 0) => {
     const c = col.counts(did);
     const card = col.nextCard(did, skip);
     if (!card) {
@@ -278,7 +311,7 @@ async function renderStudy(acc, did) {
       return;
     }
     const r = col.render(card);
-    const qs = sounds(r.q), as = sounds(r.a);
+    const qs = sounds(await withMedia(acc, r.q)), as = sounds(await withMedia(acc, r.a));
     const started = Date.now();
     ui.view.innerHTML = `<div class="score"><span class="new">${c.new}</span> · <span class="lrn">${c.learn}</span> · <span class="rev">${c.review}</span>${undo ? '<button class="reflink" id="undo" style="margin-left:auto">↶ Отменить</button>' : ''}</div>
       <div class="anki-card" id="face"></div>
@@ -308,7 +341,14 @@ async function renderStudy(acc, did) {
   };
   const soundButtons = (list) => {
     const box = ui.view.querySelector('#snd');
-    box.innerHTML = list.length ? list.map(() => '<button disabled title="Звук появится в следующей версии">🔊</button>').join('') : '';
+    box.innerHTML = '';
+    for (const f of list) {
+      const b = document.createElement('button');
+      b.textContent = '🔊';
+      b.disabled = true;
+      mediaUrl(acc, f).then((u) => { if (!u) return; b.disabled = false; b.onclick = () => new Audio(u).play().catch(() => {}); });
+      box.append(b);
+    }
   };
   show();
 }
@@ -349,29 +389,302 @@ async function renderAdd(acc) {
 
 async function renderSettings(acc) {
   const col = await openCol(acc);
+  const web = isWeb(acc);
   ui.title('Настройки · ' + acc.name);
   ui.settings(null);
   ui.view.innerHTML = `<div class="settings anki-form">
     ${formRow('Название блока', `<input id="sName" value="${esc(acc.name)}">`)}
-    <p class="hint">Аккаунт: ${esc(acc.user || '—')} · сервер: ${esc(acc.server || ANKIWEB)}</p>
-    ${col ? `<label class="row"><input type="checkbox" id="sFsrs" ${col.useFsrs ? 'checked' : ''}> Планировщик FSRS (иначе SM-2)</label><p class="hint">Переключатель действует на этом устройстве. Если FSRS включён в Anki на компьютере, он включится и здесь после полной синхронизации.</p>` : ''}
+    ${web ? `<p class="hint">Аккаунт: ${esc(acc.user || '—')} · сервер: ${esc(acc.server || ANKIWEB)}</p>` : ''}
+    ${col ? `<label class="row"><input type="checkbox" id="sFsrs" ${col.useFsrs ? 'checked' : ''}> Планировщик FSRS (иначе SM-2)</label>` : ''}
+    <h3>Экспорт</h3>
+    <button class="wide ghost2" id="eCol" ${col ? '' : 'disabled'}>📤 Вся коллекция с прогрессом (.colpkg)</button>
+    <p class="hint">.colpkg при импорте в AnkiDroid/Anki <b>заменяет</b> там всю коллекцию. .apkg добавляет новые карточки, но прогресс уже существующих карточек Anki при импорте не обновляет.</p>
+    <button class="wide ghost2" id="eApkg" ${col ? '' : 'disabled'}>📤 Колоды (.apkg)</button>
+    <h3>Импорт</h3>
+    <button class="wide ghost2" id="iRep">📥 Заменить коллекцию файлом (.apkg/.colpkg)</button>
+    ${web ? `<h3>AnkiWeb</h3>
     <button class="wide ghost2" id="sDown">⬇️ Скачать всё с сервера заново</button>
     <button class="wide ghost2" id="sUp">⬆️ Отправить всё на сервер</button>
-    <button class="wide ghost2" id="sRelogin">🔑 Войти заново</button>
+    <button class="wide ghost2" id="sRelogin">🔑 Войти заново</button>` : ''}
     <button class="wide ghost" id="sDel">Удалить блок с устройства</button>
     <p class="hint" id="syncMsg"></p></div>`;
   const $ = (s) => ui.view.querySelector(s);
+  const msg = (t) => { $('#syncMsg').textContent = t; };
   $('#sName').onchange = (e) => { updateAccount(acc.id, { name: e.target.value.trim() || acc.name }); ui.title('Настройки · ' + (e.target.value.trim() || acc.name)); };
   $('#sFsrs')?.addEventListener('change', (e) => { col.setConfig('fsrs', e.target.checked); col.touch(); });
-  $('#sDown').onclick = () => { if (!col?.pendingCount() || confirm('Неотправленные изменения на устройстве пропадут. Продолжить?')) fullSync(acc, null, 'download'); };
-  $('#sUp').onclick = () => { if (confirm('Коллекция на сервере будет заменена той, что на устройстве. Продолжить?')) fullSync(acc, null, 'upload'); };
-  $('#sRelogin').onclick = () => { location.hash = `#/anki/${acc.id}/login`; };
+  $('#eCol').onclick = () => exportPkg(acc, 'colpkg', msg);
+  $('#eApkg').onclick = () => exportPkg(acc, 'apkg', msg);
+  $('#iRep').onclick = () => pickFile(async (file) => {
+    if (!confirm(`Коллекция «${acc.name}» на устройстве будет заменена содержимым файла ${file.name}. Продолжить?`)) return;
+    try { await importInto(acc.id, file, msg); updateAccount(acc.id, { imported: file.name }); location.hash = `#/anki/${acc.id}`; } catch (e) { msg('Ошибка: ' + e.message); }
+  });
+  if (web) {
+    $('#sDown').onclick = () => { if (!col?.pendingCount() || confirm('Неотправленные изменения на устройстве пропадут. Продолжить?')) fullSync(acc, null, 'download'); };
+    $('#sUp').onclick = () => { if (confirm('Коллекция на сервере будет заменена той, что на устройстве. Продолжить?')) fullSync(acc, null, 'upload'); };
+    $('#sRelogin').onclick = () => { location.hash = `#/anki/${acc.id}/login`; };
+  }
   $('#sDel').onclick = async () => {
-    const pend = col?.pendingCount() || 0;
-    if (!confirm(`Удалить «${acc.name}» с этого устройства?${pend ? ` Не отправлено на сервер: ${pend}.` : ''} На сервере ничего не удалится.`)) return;
+    const pend = web ? col?.pendingCount() || 0 : 0;
+    if (!confirm(`Удалить «${acc.name}» с этого устройства?${pend ? ` Не отправлено на сервер: ${pend}.` : ''}${web ? ' На сервере ничего не удалится.' : ' Прогресс пропадёт, если не экспортирован.'}`)) return;
     cols.get(acc.id)?.db.close();
     cols.delete(acc.id);
     await deleteAccountData(acc.id);
+    saveAccounts(accounts().filter((a) => a.id !== acc.id));
+    location.replace('#/hub');
+  };
+}
+
+const mediaUrls = new Map();
+async function mediaUrl(acc, name) {
+  const key = `${acc.id}/${name}`;
+  if (mediaUrls.has(key)) return mediaUrls.get(key);
+  let u = null;
+  try { const b = await getMedia(acc.id, name); if (b) u = URL.createObjectURL(b); } catch {}
+  mediaUrls.set(key, u);
+  return u;
+}
+async function withMedia(acc, html) {
+  const names = [...new Set([...html.matchAll(/<img[^>]*?\ssrc=["']?([^"' >]+)/gi)].map((m) => m[1]).filter((n) => !/^(data|blob|https?):/i.test(n)))];
+  for (const n of names) {
+    const u = await mediaUrl(acc, n) || await mediaUrl(acc, decodeURIComponent(n));
+    if (u) html = html.split(n).join(u);
+  }
+  return html;
+}
+
+const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', mp3: 'audio/mpeg', ogg: 'audio/ogg', oga: 'audio/ogg', wav: 'audio/wav', m4a: 'audio/mp4', opus: 'audio/ogg', webm: 'audio/webm', flac: 'audio/flac', mp4: 'video/mp4' };
+const mimeOf = (n) => MIME[n.split('.').pop().toLowerCase()] || 'application/octet-stream';
+
+function pickFile(cb) {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.onchange = () => { if (inp.files[0]) cb(inp.files[0]); };
+  inp.click();
+}
+
+async function importInto(id, file, msg) {
+  msg('Читаю файл…');
+  const pkg = readPackage(new Uint8Array(await file.arrayBuffer()));
+  msg('Открываю коллекцию…');
+  const col = attach(id, new Col(await Db.open(pkg.col)));
+  col.val('select count() from cards');
+  await clearMedia(id);
+  for (const k of [...mediaUrls.keys()]) if (k.startsWith(id + '/')) { if (mediaUrls.get(k)) URL.revokeObjectURL(mediaUrls.get(k)); mediaUrls.delete(k); }
+  let i = 0;
+  for (const m of pkg.media) {
+    if (++i % 20 === 0) msg(`Медиафайлы: ${i} из ${pkg.media.length}`);
+    await putMedia(id, m.name, new Blob([m.data], { type: mimeOf(m.name) }));
+  }
+  await persist(id);
+  return col;
+}
+
+function renderNewFile() {
+  ui.title('Колода из файла');
+  ui.view.innerHTML = `<div class="settings anki-form">
+    ${formRow('Название блока', '<input id="aName" placeholder="Анки греческий" autocomplete="off">')}
+    <p class="hint">Файл: в AnkiDroid — меню колоды или «Экспорт коллекции»; в Anki на компьютере — Файл → Экспорт. Подходят .apkg (колоды) и .colpkg (вся коллекция), с медиа и прогрессом.</p>
+    <button class="wide" id="aGo">📥 Выбрать файл</button>
+    <p class="hint" id="aMsg"></p></div>`;
+  const msg = (t) => { ui.view.querySelector('#aMsg').textContent = t; };
+  ui.view.querySelector('#aGo').onclick = () => pickFile(async (file) => {
+    const id = 'a' + Date.now().toString(36);
+    const name = ui.view.querySelector('#aName').value.trim() || file.name.replace(/\.(apkg|colpkg)$/i, '');
+    try {
+      saveAccounts([...accounts(), { id, kind: 'local', name, created: Date.now(), imported: file.name }]);
+      await importInto(id, file, msg);
+      location.replace(`#/anki/${id}`);
+    } catch (e) {
+      saveAccounts(accounts().filter((a) => a.id !== id));
+      await deleteAccountData(id).catch(() => {});
+      cols.delete(id);
+      msg('Ошибка: ' + e.message);
+    }
+  });
+}
+
+function b64(u8) {
+  let s = '';
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+async function exportPkg(acc, ext, msg) {
+  try {
+    const col = await openCol(acc);
+    msg('Готовлю файл…');
+    await persist(acc.id);
+    const media = [];
+    for (const m of await listMedia(acc.id)) media.push({ name: m.name, data: new Uint8Array(await m.blob.arrayBuffer()) });
+    const bytes = await writePackage(col.db.export(), media);
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+    const name = `${acc.name.replace(/[\\/:*?"<>|]+/g, '_')}-${stamp}.${ext}`;
+    const p = droid.plugin();
+    if (p) {
+      msg('');
+      const box = document.querySelector('#syncMsg');
+      box.innerHTML = `<button class="wide ghost2" id="xShare">↗️ Отправить (AnkiDroid, Telegram, Диск…)</button><button class="wide ghost2" id="xSave">💾 Сохранить в файлы</button>`;
+      const data = b64(bytes);
+      box.querySelector('#xShare').onclick = async () => { try { await p.shareFile({ name, data, mime: 'application/octet-stream', title: name }); } catch (e) { msg('Ошибка: ' + e.message); } };
+      box.querySelector('#xSave').onclick = async () => { try { const r = await p.saveFile({ name, data, mime: 'application/octet-stream' }); msg(r.saved ? `✓ Сохранено: ${name}` : 'Отменено'); } catch (e) { msg('Ошибка: ' + e.message); } };
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+    msg(`✓ ${name} (${(bytes.length / 1048576).toFixed(1)} МБ)`);
+  } catch (e) { msg('Ошибка: ' + e.message); }
+}
+
+function droidRoots(all, acc) {
+  if (!acc.decks?.length) return all;
+  const roots = all.filter((d) => acc.decks.includes(d.id)).map((d) => d.name);
+  return all.filter((d) => roots.some((r) => d.name === r || d.name.startsWith(r + '::')));
+}
+
+async function droidGate(box, after) {
+  const st = await droid.status();
+  if (!st.native) { box.innerHTML = '<p class="warn">AnkiDroid доступен только в приложении «Учёба» на телефоне (нужна версия 1.2 или новее).</p>'; return false; }
+  if (!st.installed) { box.innerHTML = '<p class="warn">AnkiDroid не установлен на телефоне.</p>'; return false; }
+  if (st.permission !== 'granted') {
+    box.innerHTML = `<p>Нужно разрешение читать и менять коллекцию AnkiDroid (${esc(st.version || '')}).</p><button class="wide" id="perm">Дать доступ к AnkiDroid</button><p class="hint" id="permMsg"></p>`;
+    box.querySelector('#perm').onclick = async () => {
+      const r = await droid.requestAccess();
+      if (r === 'granted') after();
+      else box.querySelector('#permMsg').textContent = 'Доступ не дан. Если окно больше не появляется: Настройки Android → Приложения → Учёба → Разрешения → AnkiDroid.';
+    };
+    return false;
+  }
+  return true;
+}
+
+async function renderNewDroid() {
+  ui.title('Подключить AnkiDroid');
+  ui.view.innerHTML = '<p class="hint center">Проверяю AnkiDroid…</p>';
+  if (!(await droidGate(ui.view, renderNewDroid))) return;
+  let all;
+  try { all = await droid.decks(); } catch (e) { ui.view.innerHTML = `<p class="warn">${esc(e.message)}</p><button class="wide ghost2" id="open">Открыть AnkiDroid</button>`; ui.view.querySelector('#open').onclick = droid.openApp; return; }
+  const roots = all.filter((d) => !d.name.includes('::') && !d.dyn);
+  ui.view.innerHTML = `<div class="settings anki-form">
+    ${formRow('Название блока', '<input id="aName" placeholder="Анки греческий" autocomplete="off">')}
+    <p>Какие колоды AnkiDroid показывать в этом блоке:</p>
+    ${roots.map((d) => `<label class="row"><input type="checkbox" value="${d.id}"> ${esc(d.name)} <small class="hint">${d.new + d.learn + d.review} к повторению</small></label>`).join('')}
+    <p class="hint">Ничего не выбрано — показывать все. Карточки, ответы и синхронизация остаются в AnkiDroid: здесь только интерфейс.</p>
+    <button class="wide" id="aGo">Подключить</button></div>`;
+  ui.view.querySelector('#aGo').onclick = () => {
+    const id = 'a' + Date.now().toString(36);
+    const picked = [...ui.view.querySelectorAll('input[type=checkbox]:checked')].map((c) => c.value);
+    const name = ui.view.querySelector('#aName').value.trim() || (picked.length === 1 ? roots.find((r) => r.id === picked[0]).name : 'AnkiDroid');
+    saveAccounts([...accounts(), { id, kind: 'ankidroid', name, decks: picked, created: Date.now() }]);
+    location.replace(`#/anki/${id}`);
+  };
+}
+
+let droidVisHook = null;
+async function renderDroidDecks(acc) {
+  const here = location.hash;
+  if (!ui.view.querySelector('.decks')) ui.view.innerHTML = '<p class="hint center">Читаю AnkiDroid…</p>';
+  if (!(await droidGate(ui.view, () => renderDroidDecks(acc)))) return;
+  let list;
+  try { list = droidRoots(await droid.decks(), acc).filter((d) => !d.dyn); } catch (e) {
+    ui.view.innerHTML = `<p class="warn">${esc(e.message)}</p><button class="wide ghost2" id="open">Открыть AnkiDroid</button>`;
+    ui.view.querySelector('#open').onclick = droid.openApp;
+    return;
+  }
+  if (location.hash !== here) return;
+  const top = Math.min(...list.map((d) => d.name.split('::').length));
+  const rows = list.map((d) => {
+    const depth = d.name.split('::').length - top;
+    return `<a class="deck" href="#/anki/${acc.id}/study/${d.id}" style="padding-left:${12 + depth * 18}px"><span>${esc(d.name.split('::').pop())}</span><b class="n new">${d.new}</b><b class="n lrn">${d.learn}</b><b class="n rev">${d.review}</b></a>`;
+  }).join('');
+  const t = { new: 0, learn: 0, review: 0 };
+  for (const d of list.filter((d) => d.name.split('::').length === top)) { t.new += d.new; t.learn += d.learn; t.review += d.review; }
+  updateAccount(acc.id, { counts: t });
+  ui.view.innerHTML = `<div class="syncbar"><span>📱 AnkiDroid</span><button id="syncBtn">🔄 Синхр.</button></div>
+    <p class="hint" id="syncMsg"></p>
+    <div class="decks"><div class="deck head"><span>Колода</span><b class="n new">Нов</b><b class="n lrn">Изуч</b><b class="n rev">Повт</b></div>${rows || '<p class="hint">Колод нет</p>'}</div>
+    <button class="wide ghost2" id="openAd">Открыть AnkiDroid</button>
+    <p class="hint">Ответы сразу пишутся в AnkiDroid. «Синхр.» запускает синхронизацию AnkiDroid с AnkiWeb — вернись сюда кнопкой «Назад».</p>`;
+  ui.view.querySelector('#syncBtn').onclick = () => droid.sync().catch((e) => { ui.view.querySelector('#syncMsg').textContent = 'Ошибка: ' + e.message; });
+  ui.view.querySelector('#openAd').onclick = () => droid.openApp();
+  if (droidVisHook) document.removeEventListener('visibilitychange', droidVisHook);
+  droidVisHook = () => { if (document.visibilityState === 'visible' && location.hash === here) renderDroidDecks(account(acc.id)); };
+  document.addEventListener('visibilitychange', droidVisHook);
+}
+
+async function renderDroidStudy(acc, did) {
+  let busyAns = false;
+  const show = async () => {
+    const here = location.hash;
+    let c, card, deck;
+    try {
+      const all = await droid.decks();
+      deck = all.find((d) => d.id === String(did));
+      c = await droid.next(did);
+      card = c && await droid.card(c.nid, c.ord);
+    } catch (e) {
+      ui.view.innerHTML = `<p class="warn">${esc(e.message)}</p><a class="wide btnlink2" href="#/anki/${acc.id}">К колодам</a>`;
+      return;
+    }
+    if (location.hash !== here) return;
+    if (deck) ui.title(deck.name.split('::').pop());
+    if (!card) {
+      ui.view.innerHTML = `<div class="card"><div class="mid">🎉</div><p>На сегодня в этой колоде всё.</p></div><a class="wide btnlink2" href="#/anki/${acc.id}">К колодам</a>`;
+      return;
+    }
+    const qs = sounds(card.question), as = sounds(card.answer);
+    const started = Date.now();
+    ui.view.innerHTML = `<div class="score">${deck ? `<span class="new">${deck.new}</span> · <span class="lrn">${deck.learn}</span> · <span class="rev">${deck.review}</span>` : ''}<button class="reflink" id="bury" style="margin-left:auto">⏭ Отложить</button></div>
+      <div class="anki-card" id="face"></div>
+      <div id="snd" class="play"></div>
+      <div id="act"><button class="wide" id="showA">Показать ответ</button></div>`;
+    const face = ui.view.querySelector('#face');
+    face.append(cardFrame(qs.html, ''));
+    const snd = (list) => { ui.view.querySelector('#snd').innerHTML = list.map(() => '<button disabled title="Звук из AnkiDroid недоступен">🔊</button>').join(''); };
+    snd(qs.sounds);
+    const act = async (fn) => {
+      if (busyAns) return;
+      busyAns = true;
+      try { await fn(); } catch (e) { busyAns = false; ui.view.querySelector('#act').insertAdjacentHTML('beforeend', `<p class="warn">${esc(e.message)}</p>`); return; }
+      busyAns = false;
+      show();
+    };
+    ui.view.querySelector('#bury').onclick = () => act(() => droid.bury(c));
+    const reveal = () => {
+      face.replaceChildren(cardFrame(as.html, ''));
+      snd(as.sounds);
+      const labels = c.buttons === 2 ? ['Снова', 'Хорошо'] : c.buttons === 3 ? ['Снова', 'Хорошо', 'Легко'] : ['Снова', 'Трудно', 'Хорошо', 'Легко'];
+      const cls = c.buttons === 2 ? ['a1', 'a3'] : c.buttons === 3 ? ['a1', 'a3', 'a4'] : ['a1', 'a2', 'a3', 'a4'];
+      ui.view.querySelector('#act').innerHTML = `<div class="anki-ans">${labels.map((l, i) => `<button data-r="${i + 1}" class="${cls[i]}"><small>${esc(c.times[i] || '')}</small>${l}</button>`).join('')}</div>`;
+      ui.view.querySelectorAll('.anki-ans button').forEach((b) => b.onclick = () => act(() => droid.answer(c, +b.dataset.r, Date.now() - started)));
+      keys = (e) => { if (/^[1-4]$/.test(e.key) && +e.key <= c.buttons) act(() => droid.answer(c, +e.key, Date.now() - started)); };
+    };
+    let keys = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); reveal(); } };
+    ui.view.querySelector('#showA').onclick = reveal;
+    document.onkeydown = (e) => { if (location.hash.includes('/study/') && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) keys(e); };
+  };
+  ui.view.innerHTML = '<p class="hint center">Беру карточку из AnkiDroid…</p>';
+  show();
+}
+
+async function renderDroidSettings(acc) {
+  ui.title('Настройки · ' + acc.name);
+  ui.settings(null);
+  let roots = [];
+  try { if (await droid.status().then((s) => s.permission === 'granted')) roots = (await droid.decks()).filter((d) => !d.name.includes('::') && !d.dyn); } catch {}
+  ui.view.innerHTML = `<div class="settings anki-form">
+    ${formRow('Название блока', `<input id="sName" value="${esc(acc.name)}">`)}
+    <p>Колоды AnkiDroid в этом блоке (ничего не выбрано — все):</p>
+    ${roots.map((d) => `<label class="row"><input type="checkbox" value="${d.id}" ${acc.decks?.includes(d.id) ? 'checked' : ''}> ${esc(d.name)}</label>`).join('') || '<p class="hint">Список колод недоступен</p>'}
+    <button class="wide ghost" id="sDel">Убрать блок</button>
+    <p class="hint">Убирается только плитка здесь — в AnkiDroid ничего не удаляется.</p></div>`;
+  const $ = (s) => ui.view.querySelector(s);
+  $('#sName').onchange = (e) => { updateAccount(acc.id, { name: e.target.value.trim() || acc.name }); ui.title('Настройки · ' + (e.target.value.trim() || acc.name)); };
+  ui.view.querySelectorAll('input[type=checkbox]').forEach((cb) => cb.onchange = () => updateAccount(acc.id, { decks: [...ui.view.querySelectorAll('input[type=checkbox]:checked')].map((c) => c.value) }));
+  $('#sDel').onclick = () => {
+    if (!confirm(`Убрать блок «${acc.name}»?`)) return;
     saveAccounts(accounts().filter((a) => a.id !== acc.id));
     location.replace('#/hub');
   };

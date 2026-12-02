@@ -769,8 +769,8 @@ function renderHub() {
       <a class="tile" href="#/"><b>🇬🇷 Греческий</b><span>Алфавит, числа, время, служебные слова</span><i>${overallPct()}</i></a>
     </div></section>
     <section><h2>Anki</h2><div class="tiles">
-      ${accs.map(a => `<a class="tile" href="#/anki/${a.id}"><b>🗂 ${esc(a.name)}</b><span>${esc(a.user || '')}</span>${cnt(a)}</a>`).join('')}
-      <a class="tile add" href="#/anki/new"><b>＋ Подключить</b><span>Аккаунт AnkiWeb — отдельный блок со своими колодами</span><i>&nbsp;</i></a>
+      ${accs.map(a => `<a class="tile" href="#/anki/${a.id}"><b>🗂 ${esc(a.name)}</b><span>${esc(a.kind === 'ankidroid' ? 'AnkiDroid' : a.kind === 'local' ? 'Из файла' : a.user || '')}</span>${cnt(a)}</a>`).join('')}
+      <a class="tile add" href="#/anki/new"><b>＋ Подключить</b><span>AnkiDroid на телефоне, файл .apkg/.colpkg или AnkiWeb</span><i>&nbsp;</i></a>
     </div></section>`;
 }
 
