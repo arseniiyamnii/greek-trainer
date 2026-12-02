@@ -619,6 +619,18 @@ function forecastText(total) {
   return `🔮 При темпе ${days === 1 ? 'за последний день' : `за последние ${days} ${plural(days, 'день', 'дня', 'дней')}`} (+${(rate * 100).toFixed(1)}% в день) язык будет пройден примерно через ${span} — к ${end.toLocaleDateString('ru-RU')}`;
 }
 
+function overallPct() {
+  let sum = 0, wsum = 0;
+  for (const m of MODES) {
+    const w = WEIGHTS[m.id] || 0, v = w ? modeDone(m) : null;
+    if (v === null) continue;
+    sum += w * v;
+    wsum += w;
+  }
+  const total = wsum ? sum / wsum : 0;
+  return `Пройдено ${total > 0 && total < 0.01 ? '<1' : Math.floor(total * 100)}% · 🔥 ${streak()}`;
+}
+
 function overallHtml() {
   let sum = 0, wsum = 0;
   for (const m of MODES) {
@@ -710,6 +722,8 @@ function route() {
   const h = location.hash.replace(/^#\/?/, '').split('/');
   if ((h[0] === 'mode' || h[0] === 'ref') && MODES.some(m => m.id === h[1])) return { name: h[0], id: h[1] };
   if (h[0] === 'settings') return { name: 'settings', id: MODES.some(m => m.id === h[1]) ? h[1] : null };
+  if (h[0] === 'hub') return { name: 'hub' };
+  if (h[0] === 'anki') return { name: 'anki', parts: h.slice(1) };
   return { name: 'home' };
 }
 
@@ -724,8 +738,13 @@ function render() {
   activeMode = r.id || null;
   $('#ver').textContent = r.name === 'home' ? `v${VERSION.n} · ${VERSION.date}` : `v${VERSION.n}`;
   $('#settingsBtn').href = r.id ? `#/settings/${r.id}` : '#/settings';
-  $('#settingsBtn').hidden = r.name === 'settings';
+  $('#settingsBtn').hidden = r.name === 'settings' || r.name === 'hub';
+  const switcher = r.name === 'home' || r.name === 'hub' || (r.name === 'anki' && r.parts.length === 1 && r.parts[0] !== 'new');
+  title.classList.toggle('switch', switcher && r.name !== 'hub');
+  document.onkeydown = null;
   if (r.name === 'mode') renderMode(MODES.find(m => m.id === r.id));
+  else if (r.name === 'hub') renderHub();
+  else if (r.name === 'anki') renderAnkiRoute(r.parts);
   else if (r.name === 'ref') renderRef(MODES.find(m => m.id === r.id));
   else if (r.name === 'settings') renderSettings(r.id);
   else renderHome();
@@ -737,6 +756,43 @@ function pct(id) {
   if (!s || !s.total) return '';
   return ` · ${Math.round((100 * s.ok) / s.total)}%`;
 }
+
+function ankiAccounts() {
+  try { return JSON.parse(localStorage.getItem('gt.anki.accounts')) || []; } catch { return []; }
+}
+
+function renderHub() {
+  title.textContent = 'Что учим';
+  const accs = ankiAccounts();
+  const cnt = a => a.counts ? `<i><span class="new">${a.counts.new}</span> · <span class="lrn">${a.counts.learn}</span> · <span class="rev">${a.counts.review}</span></i>` : '<i>&nbsp;</i>';
+  view.innerHTML = `<section><h2>Тренажёры</h2><div class="tiles">
+      <a class="tile" href="#/"><b>🇬🇷 Греческий</b><span>Алфавит, числа, время, служебные слова</span><i>${overallPct()}</i></a>
+    </div></section>
+    <section><h2>Anki</h2><div class="tiles">
+      ${accs.map(a => `<a class="tile" href="#/anki/${a.id}"><b>🗂 ${esc(a.name)}</b><span>${esc(a.user || '')}</span>${cnt(a)}</a>`).join('')}
+      <a class="tile add" href="#/anki/new"><b>＋ Подключить</b><span>Аккаунт AnkiWeb — отдельный блок со своими колодами</span><i>&nbsp;</i></a>
+    </div></section>`;
+}
+
+let ankiMod = null;
+async function renderAnkiRoute(parts) {
+  const here = location.hash;
+  view.innerHTML = '<p class="hint center">Загрузка…</p>';
+  try {
+    ankiMod ||= await import('./anki/ui.js');
+  } catch (e) {
+    view.innerHTML = `<p class="warn">Не удалось загрузить модуль Anki: ${esc(e.message)}</p>`;
+    return;
+  }
+  if (location.hash !== here) return;
+  ankiMod.render(parts, {
+    view,
+    title: t => { title.textContent = t; },
+    settings: href => { const b = $('#settingsBtn'); b.hidden = !href; if (href) b.href = href; },
+  });
+}
+
+title.addEventListener('click', () => { if (title.classList.contains('switch')) location.hash = '#/hub'; });
 
 function renderHome() {
   title.textContent = 'Ελληνικά';
