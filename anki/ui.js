@@ -49,6 +49,7 @@ function cacheCounts(id) {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') for (const id of saveTimers.keys()) persist(id);
 });
+window.__beforeNativeReload = () => Promise.all([...saveTimers.keys()].map((id) => persist(id)));
 
 function client(acc) {
   const c = new SyncClient(acc.server || ANKIWEB, acc.hkey || '');
