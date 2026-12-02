@@ -454,11 +454,11 @@ const MODES = [
       if (o.style === 'digital') {
         const h = rnd(5, 23), m = rnd(0, 59);
         const shown = `${h}:${pad2(m)}`;
-        return { key: shown, say: G.timeDigital(h, m), display: shown, answer: shown, check: s => checkTime(s, h, m, false) };
+        return { key: shown, say: G.timeDigital(h, m), display: shown, answer: shown, html: timeGloss(h, m, false), check: s => checkTime(s, h, m, false) };
       }
       const h = rnd(1, 12), m = rnd(0, 11) * 5;
       const shown = `${h}:${pad2(m)}`;
-      return { key: shown, say: G.timeSpoken(h, m), display: shown, answer: shown, check: s => checkTime(s, h, m, true) };
+      return { key: shown, say: G.timeSpoken(h, m), display: shown, answer: shown, html: timeGloss(h, m, true), check: s => checkTime(s, h, m, true) };
     },
     ref: () => ({
       placeholder: '3:45', inputmode: 'numeric',
@@ -637,6 +637,29 @@ function overallHtml() {
     <div class="ovday">Сегодня: ${today} из ${dayGoal()} правильных${today >= dayGoal() ? ' ✓ стрик продлён' : ''}</div>
     <div class="ovday">${forecast}</div>
   </div>`;
+}
+
+function timeGloss(h, m, spoken) {
+  const next = h === 12 ? 1 : h + 1;
+  const hh = n => `<b>${n}</b>`;
+  let parts, rule;
+  if (!spoken) {
+    parts = m === 0 ? [[G.num(h, 'f'), hh(h)], ['ακριβώς', 'ровно']] : [[G.num(h, 'f'), hh(h)], ['και', 'и'], [G.num(m), `${hh(m)} мин`]];
+    rule = 'Табло и объявления: часы (0–23) + «και» + минуты. Просто читай как написано.';
+  } else if (m === 0) {
+    parts = [[G.num(h, 'f'), hh(h)], ['η ώρα', 'час (ровно)']];
+    rule = `«${G.num(h, 'f')} η ώρα» — ровно ${h}:00.`;
+  } else if (m === 30) {
+    parts = [[G.timeSpoken(h, m), `${hh(h)} с половиной`]];
+    rule = `Половина — одним словом: число + «-μισι» («μισή» — половина). ${h} с половиной = ${h}:30.`;
+  } else if (m < 30) {
+    parts = [[G.num(h, 'f'), hh(h)], ['και', 'и'], m === 15 ? ['τέταρτο', 'четверть'] : [G.num(m), `${hh(m)} мин`]];
+    rule = `До получаса минуты ПРИБАВЛЯЮТ к текущему часу: ${h} и ${m === 15 ? 'четверть' : m} = ${h}:${pad2(m)}.`;
+  } else {
+    parts = [[G.num(next, 'f'), hh(next)], ['παρά', 'без'], m === 45 ? ['τέταρτο', 'четверти'] : [G.num(60 - m), `${hh(60 - m)} мин`]];
+    rule = `После получаса называют СЛЕДУЮЩИЙ час и сколько до него осталось («παρά» = «без»): ${next} без ${m === 45 ? 'четверти' : 60 - m} = ${h}:${pad2(m)}. Как по-русски «без пяти пять».`;
+  }
+  return `<div class="tgloss"><div class="tparts">${parts.map(([g, r]) => `<span><b class="greek">${esc(g)}</b><small>${r}</small></span>`).join('')}</div><p class="fwnote">${rule}</p></div>`;
 }
 
 function numbersCheat() {
