@@ -291,8 +291,8 @@ async function renderStudy(acc, did) {
       face.replaceChildren(cardFrame(as.html, r.css));
       soundButtons(as.sounds);
       const iv = previewIntervals(card, col.ctxFor(card), col.useFsrs);
-      ui.view.querySelector('#act').innerHTML = `<div class="ans">${['Снова', 'Трудно', 'Хорошо', 'Легко'].map((l, i) => `<button data-r="${i + 1}" class="a${i + 1}"><small>${iv[i]}</small>${l}</button>`).join('')}</div>`;
-      ui.view.querySelectorAll('.ans button').forEach((b) => b.onclick = () => answer(+b.dataset.r));
+      ui.view.querySelector('#act').innerHTML = `<div class="anki-ans">${['Снова', 'Трудно', 'Хорошо', 'Легко'].map((l, i) => `<button data-r="${i + 1}" class="a${i + 1}"><small>${iv[i]}</small>${l}</button>`).join('')}</div>`;
+      ui.view.querySelectorAll(".anki-ans button").forEach((b) => b.onclick = () => answer(+b.dataset.r));
       keys = (e) => { if (/^[1-4]$/.test(e.key)) answer(+e.key); };
     };
     const answer = (rating) => {
