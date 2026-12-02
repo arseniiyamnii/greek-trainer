@@ -1331,7 +1331,7 @@ view.addEventListener('click', e => {
   else if (act === 'reveal') { session.done = false; showFeedback(null); }
   else if (act === 'know' || act === 'dontknow') {
     session.done = false;
-    grade(act === 'know', '', false);
+    grade(act === 'know', act === 'know' ? '' : null, false);
     nextQuestion();
   } else if (act === 'checkMulti' && !session.done) {
     const btns = [...view.querySelectorAll('[data-choice]')];
