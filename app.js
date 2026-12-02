@@ -1214,7 +1214,8 @@ function grade(ok, given, feedback = true) {
   const reached = ok ? bumpDay() : false;
   cheerState.run = ok ? cheerState.run + 1 : 0;
   s.run = cheerState.run;
-  cheerState.since++;
+  const unknown = given === null && !ok;
+  if (!unknown) cheerState.since++;
   cheerState.next ||= cheerNext();
   if (reached) {
     cheerState.since = 0;
@@ -1224,7 +1225,7 @@ function grade(ok, given, feedback = true) {
     cheerState.since = 0;
     cheerState.next = cheerNext();
     cheer(true, s.run, true);
-  } else if (cheerState.since >= cheerState.next && Date.now() - (cheerState.at || 0) >= cfg().cheerGap * 1000) {
+  } else if (!unknown && cheerState.since >= cheerState.next && Date.now() - (cheerState.at || 0) >= cfg().cheerGap * 1000) {
     cheerState.since = 0;
     cheerState.next = cheerNext();
     cheer(ok, s.run, false);
