@@ -30,7 +30,7 @@ function unb64(s) {
 async function rawPost(url, headers, body) {
   const N = nativeHttp();
   if (N) {
-    const r = await N.request({ url, method: 'POST', headers, body: b64(body), timeout: 600000 });
+    const r = await N.request({ url, method: 'POST', headers, body: b64(body), timeout: 600000, follow: false });
     return { status: r.status, url: r.url || url, body: unb64(r.body), location: r.headers?.location || '', redirects: r.redirects || [] };
   }
   const r = await fetch(url, { method: 'POST', headers, body });
@@ -47,16 +47,23 @@ export class SyncClient {
   }
   async post(path, payload, { raw = false, base } = {}) {
     const body = zstdRaw(payload instanceof Uint8Array ? payload : te.encode(JSON.stringify(payload)));
-    const url = (base || this.base) + path;
-    const headers = { 'anki-sync': JSON.stringify({ v: SV, k: this.hkey, c: CLIENT, s: this.skey }), 'content-type': 'application/octet-stream' };
-    const r = await rawPost(url, headers, body);
+    let r, url;
+    for (let hop = 0; hop < 3; hop++) {
+      url = (base || this.base) + path;
+      const headers = { 'anki-sync': JSON.stringify({ v: SV, k: this.hkey, c: CLIENT, s: this.skey }), 'content-type': 'application/octet-stream' };
+      r = await rawPost(url, headers, body);
+      if (r.status === 308 && r.location && !base) {
+        const next = new URL(r.location, url).href.replace(/\/?$/, '/');
+        this.log(path, `сервер сменился → ${next}`);
+        this.base = next;
+        this.onEndpoint(this.base);
+        continue;
+      }
+      break;
+    }
     if (r.status < 200 || r.status >= 300) {
       const extra = [r.location && `→ ${r.location}`, r.redirects.length && `переходы: ${r.redirects.join(' | ')}`].filter(Boolean).join('; ');
       throw new SyncError(r.status, td.decode(r.body).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200), path, extra);
-    }
-    if (!base && r.url && r.url !== url && r.url.endsWith(path)) {
-      this.base = r.url.slice(0, r.url.length - path.length);
-      this.onEndpoint(this.base);
     }
     const out = unzstd(r.body);
     this.log(path, raw ? `${out.length} B` : path.endsWith('hostKey') ? 'ok' : td.decode(out).slice(0, 200));
@@ -68,8 +75,17 @@ export class SyncClient {
     return r.key;
   }
   meta() { return this.post('sync/meta', { v: SV, cv: CLIENT }); }
-  download() { return this.post('sync/download', {}, { raw: true }); }
+  async checkedMeta() {
+    const m = await this.meta();
+    if (m && m.cont === false) throw new Error(m.msg || 'Сервер отказал в синхронизации');
+    return m;
+  }
+  async download() {
+    await this.checkedMeta();
+    return this.post('sync/download', {}, { raw: true });
+  }
   async upload(bytes) {
+    await this.checkedMeta();
     const r = td.decode(await this.post('sync/upload', bytes, { raw: true }));
     if (r !== 'OK') throw new Error('Сервер не принял коллекцию: ' + r);
   }
