@@ -1399,6 +1399,53 @@ async function offlineStatus() {
 
 const fmtGap = s => (s === 0 ? 'без ограничения' : `раз в ${s < 60 ? `${s} с` : `${Math.floor(s / 60)} мин${s % 60 ? ` ${s % 60} с` : ''}`}`);
 
+const IO_KEYS = ['gt.settings', 'gt.modeSettings', 'gt.opts', 'gt.stats', 'gt.items', 'gt.days', 'gt.cheer', 'gt.usedMsg', 'gt.progHist'];
+function snapshot() {
+  const data = {};
+  for (const k of IO_KEYS) { const v = load(k, null); if (v !== null) data[k] = v; }
+  return data;
+}
+function exportData() {
+  const payload = { app: 'greek-trainer', version: VERSION.n, exported: new Date().toISOString(), data: snapshot() };
+  const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `greek-trainer-${dayKey()}.json`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+const maxMerge = (a, b) => {
+  const out = { ...(isObj(a) ? a : {}) };
+  for (const [k, v] of Object.entries(isObj(b) ? b : {})) {
+    if (typeof v === 'number') out[k] = Math.max(typeof out[k] === 'number' ? out[k] : 0, v);
+    else if (isObj(v)) out[k] = maxMerge(out[k], v);
+    else if (!(k in out)) out[k] = v;
+  }
+  return out;
+};
+const fillMerge = (cur, inc, override) => {
+  const out = { ...(isObj(cur) ? cur : {}) };
+  for (const [k, v] of Object.entries(isObj(inc) ? inc : {})) {
+    if (isObj(v) && isObj(out[k])) out[k] = fillMerge(out[k], v, override);
+    else if (override || !(k in out)) out[k] = v;
+  }
+  return out;
+};
+function importData(text, overrideSettings) {
+  const p = JSON.parse(text);
+  if (!p || p.app !== 'greek-trainer' || !isObj(p.data)) throw new Error('Это не файл экспорта тренажёра');
+  const cur = snapshot(), inc = p.data;
+  localStorage.setItem('gt.backup', JSON.stringify(cur));
+  const next = { ...cur };
+  for (const k of ['gt.items', 'gt.stats', 'gt.days', 'gt.progHist']) if (inc[k]) next[k] = maxMerge(cur[k], inc[k]);
+  for (const k of ['gt.settings', 'gt.modeSettings', 'gt.opts']) if (inc[k]) next[k] = fillMerge(cur[k], inc[k], overrideSettings);
+  if (inc['gt.cheer']) next['gt.cheer'] = { ...inc['gt.cheer'], ...(cur['gt.cheer'] || {}), run: Math.max(cur['gt.cheer']?.run || 0, inc['gt.cheer'].run || 0) };
+  if (inc['gt.usedMsg'] && !cur['gt.usedMsg']) next['gt.usedMsg'] = inc['gt.usedMsg'];
+  for (const [k, v] of Object.entries(next)) save(k, v);
+}
+
 function renderSettings(modeId) {
   const mode = MODES.find(m => m.id === modeId);
   title.textContent = mode ? `Настройки: ${mode.title}` : 'Общие настройки';
@@ -1446,7 +1493,14 @@ function renderSettings(modeId) {
       <button class="wide" id="test">🔊 Проверить голос</button>
       <p class="hint" id="diag"></p>
       ${mode ? `<button class="wide ghost2" id="resetMode">Вернуть общие настройки</button>
-        <a class="wide btnlink" href="#/mode/${mode.id}">К упражнению</a>` : `<button class="wide ghost" id="reset">Сбросить статистику</button>
+        <a class="wide btnlink" href="#/mode/${mode.id}">К упражнению</a>` : `<h2>Перенос между браузерами</h2>
+      <p class="hint">Экспорт сохраняет файл со всем прогрессом и настройками. Импорт ничего не стирает: прогресс объединяется с текущим (по каждой карточке берётся лучший результат), дни стрика — тоже.</p>
+      <button class="wide" id="exportBtn">⬇️ Экспорт в файл</button>
+      <button class="wide ghost2" id="importBtn">⬆️ Импорт из файла</button>
+      <input type="file" id="importFile" accept="application/json,.json" hidden>
+      ${localStorage.getItem('gt.backup') ? '<button class="wide ghost2" id="undoImport">↩️ Отменить последний импорт</button>' : ''}
+      <p class="hint" id="ioMsg"></p>
+      <button class="wide ghost" id="reset">Сбросить статистику</button>
       <p class="hint">Установить как приложение: меню Chrome ⋮ → «Установить приложение» / «Добавить на главный экран». После первой загрузки работает без интернета.</p>
       <p class="hint" id="offline">Проверяю офлайн-режим…</p>`}
     </section>`;
@@ -1499,6 +1553,34 @@ function renderSettings(modeId) {
   if (mode) {
     $('#resetMode').onclick = () => { delete modeSettings[mode.id]; save('gt.modeSettings', modeSettings); renderSettings(mode.id); };
   } else {
+    const msg = $('#ioMsg');
+    $('#exportBtn').onclick = () => { exportData(); msg.textContent = '✅ Файл сохранён в «Загрузки». Перенеси его на другое устройство и нажми там «Импорт».'; };
+    $('#importBtn').onclick = () => $('#importFile').click();
+    $('#importFile').onchange = async e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      try {
+        const text = await f.text();
+        const override = confirm('Прогресс будет объединён с текущим — ничего не сотрётся.\n\nНастройки: OK — взять из файла, Отмена — оставить текущие (из файла добавятся только недостающие).');
+        importData(text, override);
+        msg.textContent = '✅ Импорт выполнен. Перезагружаю…';
+        setTimeout(() => location.reload(), 800);
+      } catch (err) {
+        msg.textContent = `✗ Не получилось: ${err.message}`;
+      }
+      e.target.value = '';
+    };
+    const undo = $('#undoImport');
+    if (undo) undo.onclick = () => {
+      if (!confirm('Вернуть всё как было до последнего импорта?')) return;
+      try {
+        const b = JSON.parse(localStorage.getItem('gt.backup'));
+        for (const k of IO_KEYS) localStorage.removeItem(k);
+        for (const [k, v] of Object.entries(b)) save(k, v);
+        localStorage.removeItem('gt.backup');
+        location.reload();
+      } catch { msg.textContent = '✗ Резервная копия повреждена'; }
+    };
     $('#reset').onclick = () => {
       if (!confirm('Сбросить статистику и прогресс?')) return;
       for (const k in stats) delete stats[k];
