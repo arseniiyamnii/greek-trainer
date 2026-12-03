@@ -274,8 +274,9 @@ async function fullSync(acc, reason, dir) {
   }
 }
 
-const CARD_BASE = `html,body{margin:0;padding:0;background:transparent}body{padding:18px 14px;font:20px/1.45 system-ui,-apple-system,Roboto,sans-serif;text-align:center;overflow-wrap:anywhere}img{max-width:100%;height:auto}.cloze{font-weight:700;color:#1f5fa8}hr#answer,hr{border:0;border-top:1px solid #8884;margin:14px 0}details.hint summary{cursor:pointer;color:#888}`;
+const CARD_BASE = `html,body{margin:0;padding:0}body{padding:12px 10px 16px;font:20px/1.4 Roboto,system-ui,-apple-system,sans-serif;text-align:center;overflow-wrap:anywhere;-webkit-text-size-adjust:100%}img{max-width:100%;height:auto}.cloze{font-weight:700;color:#1f5fa8}hr#answer{border:0;border-top:1px solid #8884;margin:14px 0}`;
 const CARD_DARK = `html,body,.card{background:transparent!important;color:#e8ebef!important}.cloze{color:#6ea8ec!important}a{color:#6ea8ec}`;
+const CARD_DARK_SOFT = `html{background:transparent}body{color:#e8ebef}.cloze{color:#6ea8ec}a{color:#6ea8ec}`;
 
 function grade(face, box, times, again, good) {
   face.dataset.revealed = '1';
@@ -345,7 +346,8 @@ function cardFrame(html, css) {
   f.className = 'anki-frame';
   f.setAttribute('sandbox', 'allow-same-origin');
   const isDark = dark();
-  f.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><style>${CARD_BASE}${css || ''}${isDark ? CARD_DARK : ''}</style></head><body class="card${isDark ? ' nightMode night_mode' : ''}">${html}</body></html>`;
+  const ownNight = /night_?mode/i.test(css || '');
+  f.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${CARD_BASE}${isDark && ownNight ? CARD_DARK_SOFT : ''}${css || ''}${isDark && !ownNight ? CARD_DARK : ''}</style></head><body class="card${isDark ? ' nightMode night_mode' : ''}">${html}</body></html>`;
   const fit = () => { try { const d = f.contentDocument; if (d?.body) f.style.height = Math.max(110, Math.ceil(d.body.getBoundingClientRect().height)) + "px"; } catch {} };
   f.onload = () => { fit(); setTimeout(fit, 300); try { f.contentDocument.querySelectorAll('img').forEach((i) => i.addEventListener('load', fit)); } catch {} };
   return f;
@@ -770,9 +772,10 @@ async function renderDroidStudy(acc, did) {
       <div id="snd" class="play"></div>
       <div id="act"><button class="wide" id="showA">Показать ответ</button></div>`;
     const face = ui.view.querySelector('#face');
-    face.append(cardFrame(qs.html, ''));
-    let say = null;
-    if (qs.sounds.length || as.sounds.length) try { say = ttsFrom(await droid.noteFields(c.nid)); } catch {}
+    let info = { mid: null, fields: [] }, css = '';
+    try { info = await droid.noteInfo(c.nid); css = await droid.modelCss(info.mid); } catch {}
+    face.append(cardFrame(qs.html, css));
+    const say = qs.sounds.length || as.sounds.length ? ttsFrom(info.fields) : null;
     const snd = (list, skip = []) => soundBox(acc, ui.view.querySelector('#snd'), list, skip, `#/anki/${acc.id}/settings`, say);
     snd(qs.sounds);
     const act = async (fn) => {
@@ -784,7 +787,7 @@ async function renderDroidStudy(acc, did) {
     };
     ui.view.querySelector('#bury').onclick = () => act(() => droid.bury(c));
     const reveal = () => {
-      face.replaceChildren(cardFrame(as.html, ''));
+      face.replaceChildren(cardFrame(as.html, css));
       snd(as.sounds, qs.sounds);
       const good = c.buttons === 4 ? 3 : 2;
       keys = grade(face, ui.view.querySelector('#act'), [c.times[0] || '', c.times[good - 1] || ''], () => act(() => droid.answer(c, 1, Date.now() - started)), () => act(() => droid.answer(c, good, Date.now() - started)));

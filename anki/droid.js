@@ -59,7 +59,17 @@ export const bury = (c) => upd({ note_id: c.nid, ord: c.ord, buried: '1' });
 export const openApp = () => plugin().launch({ package: PKG });
 export const sync = () => plugin().launch({ package: PKG, action: `${PKG}.DO_SYNC` });
 
-export async function noteFields(nid) {
-  const rows = await q(`notes/${nid}`, { projection: ['flds'] });
-  return rows[0] ? rows[0].flds.split('\x1f') : [];
+export async function noteInfo(nid) {
+  const rows = await q(`notes/${nid}`, { projection: ['mid', 'flds'] });
+  return rows[0] ? { mid: String(rows[0].mid), fields: rows[0].flds.split('\x1f') } : { mid: null, fields: [] };
+}
+
+const cssCache = new Map();
+export async function modelCss(mid) {
+  if (!mid) return '';
+  if (!cssCache.has(mid)) {
+    const rows = await q(`models/${mid}`, { projection: ['css'] });
+    cssCache.set(mid, rows[0]?.css || '');
+  }
+  return cssCache.get(mid);
 }
