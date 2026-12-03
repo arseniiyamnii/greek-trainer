@@ -51,7 +51,7 @@ function cacheCounts(id) {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') for (const id of saveTimers.keys()) persist(id);
 });
-addEventListener('hashchange', () => { if (location.hash.includes('/study/')) return; stopSound(); clearSwipe(document.documentElement); });
+addEventListener('hashchange', () => { if (location.hash.includes('/study/')) return; stopSound(); clearSwipe(); });
 window.__beforeNativeReload = () => Promise.all([...saveTimers.keys()].map((id) => persist(id)));
 
 function client(acc) {
@@ -292,16 +292,29 @@ function grade(face, box, times, again, good) {
   };
 }
 
-function clearSwipe(area) {
+const SWIPE_KEY = 'gt.anki.swipe';
+function swipeLevel() {
+  const v = +localStorage.getItem(SWIPE_KEY);
+  return v >= 1 && v <= 10 ? v : 7;
+}
+function swipeCfg() {
+  const t = (swipeLevel() - 1) / 9;
+  const lerp = (a, b) => a + (b - a) * t;
+  return { dist: lerp(170, 18), flingDist: lerp(70, 8), flingV: lerp(0.9, 0.12), ratio: lerp(1.6, 0.35), slop: lerp(14, 4) };
+}
+
+let swipeRO = null;
+function clearSwipe(area = document.documentElement) {
   area.onpointerdown = area.onpointermove = area.onpointerup = area.onpointercancel = null;
   area.style.touchAction = '';
+  if (swipeRO) { swipeRO.disconnect(); swipeRO = null; }
 }
 
 function swipeable(el, onLeft, onRight, fly = true) {
   const area = document.documentElement;
-  let id = null, x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = null, samples = [];
+  let id = null, x0 = 0, y0 = 0, dx = 0, mode = null, samples = [], cfg = swipeCfg();
   const width = () => el.offsetWidth || area.offsetWidth || 360;
-  const limit = () => Math.min(90, width() * 0.22);
+  const limit = () => Math.min(cfg.dist, width() * 0.45);
   const reset = () => {
     el.style.transition = 'transform .15s ease-out';
     el.style.transform = '';
@@ -309,23 +322,30 @@ function swipeable(el, onLeft, onRight, fly = true) {
     el.removeAttribute('data-dir');
     setTimeout(() => { el.style.transition = ''; }, 160);
   };
-  area.style.touchAction = 'pan-y';
+  const touchMode = () => { area.style.touchAction = area.scrollHeight <= innerHeight + 2 ? 'none' : 'pan-y'; };
+  if (swipeRO) swipeRO.disconnect();
+  swipeRO = new ResizeObserver(touchMode);
+  swipeRO.observe(document.body);
+  touchMode();
   area.onpointerdown = (e) => {
     if (!el.isConnected) return clearSwipe(area);
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; t0 = e.timeStamp; dx = 0; mode = null; samples = [[e.timeStamp, e.clientX]];
+    if (e.target.closest?.('input,textarea,select')) return;
+    cfg = swipeCfg();
+    touchMode();
+    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; dx = 0; mode = null; samples = [[e.timeStamp, e.clientX]];
   };
   area.onpointermove = (e) => {
     if (e.pointerId !== id) return;
     const mx = e.clientX - x0, my = e.clientY - y0;
-    if (mode === null && Math.hypot(mx, my) > 8) {
-      mode = Math.abs(mx) >= Math.abs(my) * 0.75 ? 'x' : 'y';
-      if (mode === 'x') try { area.setPointerCapture(id); } catch {}
+    samples.push([e.timeStamp, e.clientX]);
+    if (samples.length > 6) samples.shift();
+    if (mode !== 'x' && Math.hypot(mx, my) > cfg.slop) {
+      if (Math.abs(mx) >= Math.abs(my) * cfg.ratio) { mode = 'x'; try { area.setPointerCapture(id); } catch {} }
+      else mode = 'y';
     }
     if (mode !== 'x') return;
     dx = mx;
-    samples.push([e.timeStamp, e.clientX]);
-    if (samples.length > 6) samples.shift();
     el.style.transform = `translateX(${dx}px) rotate(${dx / width() * 8}deg)`;
     el.dataset.dir = fly ? (dx > 0 ? 'good' : 'again') : 'show';
     el.style.setProperty('--sw', Math.min(1, Math.abs(dx) / limit()));
@@ -337,9 +357,8 @@ function swipeable(el, onLeft, onRight, fly = true) {
     mode = null;
     const [ta, xa] = samples[0];
     const v = (e.clientX - xa) / Math.max(1, e.timeStamp - ta);
-    const fling = Math.abs(dx) > 30 && Math.abs(v) > 0.35 && Math.sign(v) === Math.sign(dx);
+    const fling = Math.abs(dx) > cfg.flingDist && Math.abs(v) > cfg.flingV && Math.sign(v) === Math.sign(dx);
     if ((Math.abs(dx) > limit() || fling) && !fly) {
-      clearSwipe(area);
       reset();
       (dx > 0 ? onRight : onLeft)();
     } else if (Math.abs(dx) > limit() || fling) {
@@ -353,6 +372,20 @@ function swipeable(el, onLeft, onRight, fly = true) {
   };
   area.onpointerup = end;
   area.onpointercancel = (e) => { if (e.pointerId === id) { id = null; mode = null; reset(); } };
+}
+
+function swipePrefsHtml() {
+  return `<h3>Чувствительность смахов</h3>
+    <label class="row">Туго <input type="range" id="swLvl" min="1" max="10" step="1" value="${swipeLevel()}" style="flex:1"> Чутко</label>
+    <div class="anki-card swipe-pad" id="swPad"><p>Попробуй смахнуть здесь (или в любом месте экрана)</p></div>
+    <p class="hint center" id="swRes">Уровень ${swipeLevel()} из 10. Общий для всех блоков.</p>`;
+}
+function bindSwipePrefs() {
+  const pad = ui.view.querySelector('#swPad'), res = ui.view.querySelector('#swRes');
+  const arm = () => swipeable(pad, () => hit('← влево'), () => hit('вправо →'), false);
+  const hit = (t) => { res.textContent = `Засчитано: ${t} · уровень ${swipeLevel()}`; arm(); };
+  ui.view.querySelector('#swLvl').oninput = (e) => { localStorage.setItem(SWIPE_KEY, e.target.value); res.textContent = `Уровень ${e.target.value} из 10. Общий для всех блоков.`; };
+  arm();
 }
 
 function frontSounds(html) {
@@ -473,6 +506,7 @@ async function renderSettings(acc) {
     ${web ? `<p class="hint">Аккаунт: ${esc(acc.user || '—')} · сервер: ${esc(acc.server || ANKIWEB)}</p>` : ''}
     ${col ? `<label class="row"><input type="checkbox" id="sFsrs" ${col.useFsrs ? 'checked' : ''}> Планировщик FSRS (иначе SM-2)</label>` : ''}
     ${audioPrefsHtml(acc)}
+    ${swipePrefsHtml()}
     <h3>Экспорт</h3>
     <button class="wide ghost2" id="eCol" ${col ? '' : 'disabled'}>📤 Вся коллекция с прогрессом (.colpkg)</button>
     <p class="hint">.colpkg при импорте в AnkiDroid/Anki <b>заменяет</b> там всю коллекцию. .apkg добавляет новые карточки, но прогресс уже существующих карточек Anki при импорте не обновляет.</p>
@@ -489,6 +523,7 @@ async function renderSettings(acc) {
   const msg = (t) => { $('#syncMsg').textContent = t; };
   $('#sName').onchange = (e) => { updateAccount(acc.id, { name: e.target.value.trim() || acc.name }); ui.title('Настройки · ' + (e.target.value.trim() || acc.name)); };
   bindAudioPrefs(acc);
+  bindSwipePrefs();
   $('#sFsrs')?.addEventListener('change', (e) => { col.setConfig('fsrs', e.target.checked); col.touch(); });
   $('#eCol').onclick = () => exportPkg(acc, 'colpkg', msg);
   $('#eApkg').onclick = () => exportPkg(acc, 'apkg', msg);
@@ -856,6 +891,7 @@ async function renderDroidSettings(acc) {
     <p>Колоды AnkiDroid в этом блоке (ничего не выбрано — все):</p>
     ${roots.map((d) => `<label class="row"><input type="checkbox" value="${d.id}" ${acc.decks?.includes(d.id) ? 'checked' : ''}> ${esc(d.name)}</label>`).join('') || '<p class="hint">Список колод недоступен</p>'}
     ${audioPrefsHtml(acc)}
+    ${swipePrefsHtml()}
     <h3>Звук и картинки</h3>
     <p class="hint">Android не даёт другим приложениям читать медиа AnkiDroid. Экспортируй колоду в AnkiDroid (⋮ у колоды → Экспорт, с медиа) и загрузи файл сюда один раз — повторить, когда появятся новые карточки с медиа.</p>
     <button class="wide ghost2" id="sMedia">📥 Загрузить медиа из .apkg/.colpkg</button>
@@ -866,6 +902,7 @@ async function renderDroidSettings(acc) {
   $('#sName').onchange = (e) => { updateAccount(acc.id, { name: e.target.value.trim() || acc.name }); ui.title('Настройки · ' + (e.target.value.trim() || acc.name)); };
   ui.view.querySelectorAll('input[type=checkbox]').forEach((cb) => cb.onchange = () => updateAccount(acc.id, { decks: [...ui.view.querySelectorAll('input[type=checkbox]:checked')].map((c) => c.value) }));
   bindAudioPrefs(acc);
+  bindSwipePrefs();
   $('#sMedia').onclick = () => pickFile(async (file) => {
     const msg = (t) => { $('#syncMsg').textContent = t; };
     try { const n = await importMedia(acc.id, file, msg); msg(`✓ Загружено медиафайлов: ${n}`); } catch (e) { msg('Ошибка: ' + e.message); }

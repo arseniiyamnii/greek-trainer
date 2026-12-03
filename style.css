@@ -336,3 +336,5 @@ table.typ td small { font-size: 11px; color: var(--muted); }
 .anki-form details { margin-bottom: 14px; }
 .anki-form summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
 .tile i .new, .tile i .lrn, .tile i .rev { font-weight: 600; }
+.swipe-pad { padding: 26px 12px; text-align: center; color: var(--muted); margin-top: 6px; }
+.swipe-pad p { margin: 0; }
