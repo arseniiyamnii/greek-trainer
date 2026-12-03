@@ -297,27 +297,34 @@ function swipeLevel() {
   const v = +localStorage.getItem(SWIPE_KEY);
   return v >= 1 && v <= 10 ? v : 7;
 }
-function swipeCfg() {
-  const t = (swipeLevel() - 1) / 9;
-  const lerp = (a, b) => a + (b - a) * t;
-  return { dist: lerp(170, 18), flingDist: lerp(70, 8), flingV: lerp(0.9, 0.12), ratio: lerp(1.6, 0.35), slop: lerp(14, 4) };
+function swipeThreshold() {
+  return Math.round(120 * Math.pow(0.8, swipeLevel() - 1));
 }
 
-let swipeRO = null;
-let inertia = 0;
-function stopInertia() { cancelAnimationFrame(inertia); inertia = 0; }
-function clearSwipe(area = document.documentElement) {
-  area.onpointerdown = area.onpointermove = area.onpointerup = area.onpointercancel = null;
-  area.style.touchAction = '';
-  stopInertia();
-  if (swipeRO) { swipeRO.disconnect(); swipeRO = null; }
+let swipeOff = null;
+function clearSwipe() {
+  if (swipeOff) { swipeOff(); swipeOff = null; }
+  document.documentElement.style.touchAction = '';
+  native()?.setGestureExclusion?.({ rects: [] }).catch(() => {});
+}
+const native = () => globalThis.Capacitor?.Plugins?.Content || null;
+
+function excludeEdges(el) {
+  const p = native();
+  if (!p?.setGestureExclusion) return;
+  const r = (document.querySelector('#act') || el).getBoundingClientRect();
+  const mid = Math.max(100, Math.min(innerHeight - 100, r.top + r.height / 2));
+  const top = Math.max(0, mid - 100);
+  p.setGestureExclusion({ rects: [{ x: 0, y: top, w: innerWidth, h: 200 }] }).catch(() => {});
 }
 
 function swipeable(el, onLeft, onRight, fly = true) {
-  const area = document.documentElement;
-  let id = null, x0 = 0, y0 = 0, lastY = 0, dx = 0, mode = null, samples = [], cfg = swipeCfg();
-  const width = () => el.offsetWidth || area.offsetWidth || 360;
-  const limit = () => Math.min(cfg.dist, width() * 0.45);
+  clearSwipe();
+  const root = document.documentElement;
+  root.style.touchAction = 'pan-y';
+  excludeEdges(el);
+  let start = null, dx = 0, dy = 0;
+  const width = () => el.offsetWidth || root.clientWidth || 360;
   const reset = () => {
     el.style.transition = 'transform .15s ease-out';
     el.style.transform = '';
@@ -325,82 +332,74 @@ function swipeable(el, onLeft, onRight, fly = true) {
     el.removeAttribute('data-dir');
     setTimeout(() => { el.style.transition = ''; }, 160);
   };
-  if (swipeRO) { swipeRO.disconnect(); swipeRO = null; }
-  area.style.touchAction = 'none';
-  const glide = (v) => {
-    stopInertia();
-    let last = performance.now();
-    const step = (t) => {
-      const dt = Math.min(40, t - last);
-      last = t;
-      window.scrollBy(0, v * dt);
-      v *= Math.pow(0.996, dt);
-      inertia = Math.abs(v) > 0.03 ? requestAnimationFrame(step) : 0;
-    };
-    inertia = requestAnimationFrame(step);
+  const begin = (x, y, target) => {
+    if (!el.isConnected) { clearSwipe(); return; }
+    if (target?.closest?.('input,textarea,select,a[href]')) { start = null; return; }
+    start = { x, y, t: Date.now() }; dx = dy = 0;
   };
-  area.onpointerdown = (e) => {
-    if (!el.isConnected) return clearSwipe(area);
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (e.target.closest?.('input[type=range],textarea,select')) return;
-    stopInertia();
-    cfg = swipeCfg();
-    id = e.pointerId; x0 = e.clientX; y0 = lastY = e.clientY; dx = 0; mode = null; samples = [[e.timeStamp, e.clientX, e.clientY]];
+  const move = (x, y) => {
+    if (!start) return;
+    dx = x - start.x; dy = y - start.y;
+    const th = swipeThreshold();
+    if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 6) {
+      el.style.transform = `translateX(${dx}px) rotate(${dx / width() * 8}deg)`;
+      el.dataset.dir = fly ? (dx > 0 ? 'good' : 'again') : 'show';
+      el.style.setProperty('--sw', Math.min(1, Math.abs(dx) / th));
+    } else if (el.dataset.dir) reset();
   };
-  area.onpointermove = (e) => {
-    if (e.pointerId !== id) return;
-    const mx = e.clientX - x0, my = e.clientY - y0;
-    samples.push([e.timeStamp, e.clientX, e.clientY]);
-    if (samples.length > 6) samples.shift();
-    if (mode === null && Math.hypot(mx, my) > cfg.slop) {
-      mode = Math.abs(mx) >= Math.abs(my) * cfg.ratio ? 'x' : 'y';
-      try { area.setPointerCapture(id); } catch {}
-    } else if (mode === 'y' && Math.abs(mx) > 3 * cfg.slop && Math.abs(mx) >= Math.abs(my) * cfg.ratio * 1.5) mode = 'x';
-    if (mode === 'y') { window.scrollBy(0, lastY - e.clientY); lastY = e.clientY; return; }
-    lastY = e.clientY;
-    if (mode !== 'x') return;
-    dx = mx;
-    el.style.transform = `translateX(${dx}px) rotate(${dx / width() * 8}deg)`;
-    el.dataset.dir = fly ? (dx > 0 ? 'good' : 'again') : 'show';
-    el.style.setProperty('--sw', Math.min(1, Math.abs(dx) / limit()));
+  const finish = (x, y) => {
+    if (!start) return;
+    dx = x - start.x; dy = y - start.y;
+    const long = Date.now() - start.t > 1500;
+    start = null;
+    const hit = !long && Math.abs(dx) > swipeThreshold() && Math.abs(dx) > Math.abs(dy);
+    if (!hit) { if (el.dataset.dir || el.style.transform) reset(); return; }
+    const go = dx > 0 ? onRight : onLeft;
+    if (!fly) { reset(); go(); return; }
+    clearSwipe();
+    el.onclick = null;
+    const w = width();
+    el.style.transition = 'transform .16s ease-in';
+    el.style.transform = `translateX(${Math.sign(dx) * w * 1.4}px) rotate(${Math.sign(dx) * 12}deg)`;
+    setTimeout(go, 140);
   };
-  const end = (e) => {
-    if (e.pointerId !== id) return;
-    id = null;
-    const [ta, xa, ya] = samples[0];
-    const dt = Math.max(1, e.timeStamp - ta);
-    if (mode === 'y') { mode = null; const vy = (ya - e.clientY) / dt; if (Math.abs(vy) > 0.2) glide(vy); return; }
-    if (mode !== 'x') { mode = null; return; }
-    mode = null;
-    const v = (e.clientX - xa) / dt;
-    const fling = Math.abs(dx) > cfg.flingDist && Math.abs(v) > cfg.flingV && Math.sign(v) === Math.sign(dx);
-    if ((Math.abs(dx) > limit() || fling) && !fly) {
-      reset();
-      (dx > 0 ? onRight : onLeft)();
-    } else if (Math.abs(dx) > limit() || fling) {
-      clearSwipe(area);
-      el.onclick = null;
-      const w = width();
-      el.style.transition = 'transform .16s ease-in';
-      el.style.transform = `translateX(${Math.sign(dx) * w * 1.4}px) rotate(${Math.sign(dx) * 12}deg)`;
-      setTimeout(() => (dx > 0 ? onRight : onLeft)(), 140);
-    } else reset();
+  const ts = (e) => { if (e.touches.length === 1) begin(e.touches[0].clientX, e.touches[0].clientY, e.target); else { start = null; reset(); } };
+  const tm = (e) => { const t = e.touches[0]; if (t) move(t.clientX, t.clientY); };
+  const te = (e) => { if (e.touches.length) return; const t = e.changedTouches[0]; if (t) finish(t.clientX, t.clientY); };
+  const tc = () => { start = null; reset(); };
+  const pd = (e) => { if (e.pointerType === 'mouse' && e.button === 0) begin(e.clientX, e.clientY, e.target); };
+  const pm = (e) => { if (e.pointerType === 'mouse') move(e.clientX, e.clientY); };
+  const pu = (e) => { if (e.pointerType === 'mouse') finish(e.clientX, e.clientY); };
+  const opt = { passive: true };
+  document.addEventListener('touchstart', ts, opt);
+  document.addEventListener('touchmove', tm, opt);
+  document.addEventListener('touchend', te, opt);
+  document.addEventListener('touchcancel', tc, opt);
+  document.addEventListener('pointerdown', pd);
+  document.addEventListener('pointermove', pm);
+  document.addEventListener('pointerup', pu);
+  swipeOff = () => {
+    document.removeEventListener('touchstart', ts, opt);
+    document.removeEventListener('touchmove', tm, opt);
+    document.removeEventListener('touchend', te, opt);
+    document.removeEventListener('touchcancel', tc, opt);
+    document.removeEventListener('pointerdown', pd);
+    document.removeEventListener('pointermove', pm);
+    document.removeEventListener('pointerup', pu);
   };
-  area.onpointerup = end;
-  area.onpointercancel = (e) => { if (e.pointerId === id) { id = null; mode = null; reset(); } };
 }
 
 function swipePrefsHtml() {
   return `<h3>Чувствительность смахов</h3>
     <label class="row">Туго <input type="range" id="swLvl" min="1" max="10" step="1" value="${swipeLevel()}" style="flex:1"> Чутко</label>
     <div class="anki-card swipe-pad" id="swPad"><p>Попробуй смахнуть здесь (или в любом месте экрана)</p></div>
-    <p class="hint center" id="swRes">Уровень ${swipeLevel()} из 10. Общий для всех блоков.</p>`;
+    <p class="hint center" id="swRes">Уровень ${swipeLevel()} из 10 · порог ${swipeThreshold()} px. Общий для всех блоков.</p>`;
 }
 function bindSwipePrefs() {
   const pad = ui.view.querySelector('#swPad'), res = ui.view.querySelector('#swRes');
   const arm = () => swipeable(pad, () => hit('← влево'), () => hit('вправо →'), false);
-  const hit = (t) => { res.textContent = `Засчитано: ${t} · уровень ${swipeLevel()}`; arm(); };
-  ui.view.querySelector('#swLvl').oninput = (e) => { localStorage.setItem(SWIPE_KEY, e.target.value); res.textContent = `Уровень ${e.target.value} из 10. Общий для всех блоков.`; };
+  const hit = (t) => { res.textContent = `Засчитано: ${t} · уровень ${swipeLevel()} · порог ${swipeThreshold()} px`; arm(); };
+  ui.view.querySelector('#swLvl').oninput = (e) => { localStorage.setItem(SWIPE_KEY, e.target.value); res.textContent = `Уровень ${e.target.value} из 10 · порог ${swipeThreshold()} px. Общий для всех блоков.`; };
   arm();
 }
 
