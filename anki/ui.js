@@ -51,7 +51,7 @@ function cacheCounts(id) {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') for (const id of saveTimers.keys()) persist(id);
 });
-addEventListener('hashchange', () => stopSound());
+addEventListener('hashchange', () => { stopSound(); if (ui) clearSwipe(ui.view); });
 window.__beforeNativeReload = () => Promise.all([...saveTimers.keys()].map((id) => persist(id)));
 
 function client(acc) {
@@ -292,8 +292,16 @@ function grade(face, box, times, again, good) {
   };
 }
 
+function clearSwipe(area) {
+  area.onpointerdown = area.onpointermove = area.onpointerup = area.onpointercancel = null;
+  area.style.touchAction = '';
+}
+
 function swipeable(el, onLeft, onRight) {
-  let id = null, x0 = 0, y0 = 0, dx = 0, mode = null;
+  const area = ui.view;
+  let id = null, x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = null, samples = [];
+  const width = () => el.offsetWidth || area.offsetWidth || 360;
+  const limit = () => Math.min(90, width() * 0.22);
   const reset = () => {
     el.style.transition = 'transform .15s ease-out';
     el.style.transform = '';
@@ -301,38 +309,46 @@ function swipeable(el, onLeft, onRight) {
     el.removeAttribute('data-dir');
     setTimeout(() => { el.style.transition = ''; }, 160);
   };
-  el.onpointerdown = (e) => {
+  area.style.touchAction = 'pan-y';
+  area.onpointerdown = (e) => {
+    if (!el.isConnected) return clearSwipe(area);
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; dx = 0; mode = null;
+    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; t0 = e.timeStamp; dx = 0; mode = null; samples = [[e.timeStamp, e.clientX]];
   };
-  el.onpointermove = (e) => {
+  area.onpointermove = (e) => {
     if (e.pointerId !== id) return;
     const mx = e.clientX - x0, my = e.clientY - y0;
-    if (mode === null) {
-      if (Math.abs(mx) > 12 && Math.abs(mx) > Math.abs(my) * 1.2) { mode = 'x'; try { el.setPointerCapture(id); } catch {} }
-      else if (Math.abs(my) > 12) mode = 'y';
+    if (mode === null && Math.hypot(mx, my) > 8) {
+      mode = Math.abs(mx) >= Math.abs(my) * 0.75 ? 'x' : 'y';
+      if (mode === 'x') try { area.setPointerCapture(id); } catch {}
     }
     if (mode !== 'x') return;
     dx = mx;
-    const w = el.offsetWidth || 300;
-    el.style.transform = `translateX(${dx}px) rotate(${dx / w * 8}deg)`;
+    samples.push([e.timeStamp, e.clientX]);
+    if (samples.length > 6) samples.shift();
+    el.style.transform = `translateX(${dx}px) rotate(${dx / width() * 8}deg)`;
     el.dataset.dir = dx > 0 ? 'good' : 'again';
-    el.style.setProperty('--sw', Math.min(1, Math.abs(dx) / Math.min(120, w * 0.3)));
+    el.style.setProperty('--sw', Math.min(1, Math.abs(dx) / limit()));
   };
   const end = (e) => {
     if (e.pointerId !== id) return;
     id = null;
-    const w = el.offsetWidth || 300;
-    if (mode === 'x' && Math.abs(dx) > Math.min(120, w * 0.3)) {
-      el.onclick = null;
-      el.style.transition = 'transform .17s ease-in';
-      el.style.transform = `translateX(${Math.sign(dx) * w * 1.4}px) rotate(${Math.sign(dx) * 12}deg)`;
-      setTimeout(() => (dx > 0 ? onRight : onLeft)(), 150);
-    } else if (mode === 'x') reset();
+    if (mode !== 'x') { mode = null; return; }
     mode = null;
+    const [ta, xa] = samples[0];
+    const v = (e.clientX - xa) / Math.max(1, e.timeStamp - ta);
+    const fling = Math.abs(dx) > 30 && Math.abs(v) > 0.35 && Math.sign(v) === Math.sign(dx);
+    if (Math.abs(dx) > limit() || fling) {
+      clearSwipe(area);
+      el.onclick = null;
+      const w = width();
+      el.style.transition = 'transform .16s ease-in';
+      el.style.transform = `translateX(${Math.sign(dx) * w * 1.4}px) rotate(${Math.sign(dx) * 12}deg)`;
+      setTimeout(() => (dx > 0 ? onRight : onLeft)(), 140);
+    } else reset();
   };
-  el.onpointerup = end;
-  el.onpointercancel = (e) => { if (e.pointerId === id) { id = null; mode = null; reset(); } };
+  area.onpointerup = end;
+  area.onpointercancel = (e) => { if (e.pointerId === id) { id = null; mode = null; reset(); } };
 }
 
 function sounds(html) {
