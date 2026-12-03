@@ -2,7 +2,7 @@ import * as G from './greek.js';
 import { LETTERS, DIGRAPHS, WORDS } from './data.js';
 import { VERSION } from './version.js';
 import { FW_MODES } from './fw.js';
-import { STREAK_N, STREAK_ANY } from './jokes.js';
+import { cheerRules, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft } from './cheer/cheer.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
@@ -1011,126 +1011,10 @@ function scheduleAutoNext() {
   }
 }
 
-const G_ = (gr, tr, ru = '') => ({ gr, tr, ru });
-const J_ = ru => ({ gr: '', tr: '', ru });
-const PRAISE = [
-  G_('Μπράβο!', 'Браво!', 'Отлично получается'), G_('Τέλεια!', 'Идеально!', 'Так и продолжай'), G_('Πολύ καλά!', 'Очень хорошо!', 'Чистая работа'),
-  G_('Εξαιρετικά!', 'Превосходно!', 'Ещё чуть-чуть — и заговоришь'), G_('Ωραία!', 'Здорово!', 'Красота'), G_('Σούπερ!', 'Супер!', 'Так держать'),
-  G_('Φοβερό!', 'Потрясающе!', 'Дословно «страшно» — у греков это похвала'), G_('Συγχαρητήρια!', 'Поздравляю!', 'Ты растёшь на глазах'),
-  G_('Καταπληκτικά!', 'Изумительно!', 'Греки бы одобрили'), G_('Άψογα!', 'Безупречно!', 'Ни одной помарки'),
-  J_('Уровень силы — больше 9000! 💥'), J_('Ка-мэ-ха-мэ-ХА по грамматике! 🌀'), J_('Сенсей одобряет. Даттебайо! 🍥'),
-  J_('Банкай! Твой занпакто — греческий словарь ⚔️'), J_('Шаринган скопировал ещё одно слово 👁️'), J_('Вегета нервно смотрит в сторону 😤'),
-  J_('Супер-сайян, режим «эллин» 🔥'), J_('Сила юности! — одобрил бы Гай-сенсей 💚'), J_('Реацу зашкаливает ⚡'), J_('Сократ одобрительно кивает 🏛️'),
-  J_('Гинтоки одобрительно ковыряет в носу 👃'), J_('Садахару тебя не укусил. Это высшая похвала 🐕'), J_('Хиджиката полил ответ майонезом — значит, одобряет 🥫'),
-  J_('Элизабет поднимает табличку: «Отлично!» 🪧'), J_('Гинтоки: «Сахар — топливо самурая». Твоё топливо — греческий 🍬'), J_('Шинпачи: «Наконец-то в этой серии кто-то работает!» 👓'),
-  J_('Какаши оторвался от книжки, чтобы посмотреть на тебя 📕'), J_('Джирайя пишет про тебя роман 📝'), J_('Шикамару: «Как хлопотно…» — но даже он впечатлён 😪'),
-  J_('Урахара прикрылся веером: «Впечатляет!» 🪭'), J_('Кенпачи хочет с тобой сразиться ⚔️'), J_('Бьякуя едва заметно кивнул. Это много 🌸'),
-  J_('Мастер Роши поправил очки: «Ученик превзошёл учителя» 😎'), J_('Крилин жив! Уже победа 🙌'), J_('Бульма записала тебя в гении 🧪'),
-];
-const STREAK = [
-  G_('Είσαι φωτιά! 🔥', 'Ты в огне!'), G_('Ασταμάτητο σερί!', 'Неудержимая серия!'), G_('Ακόμα ένα σερί!', 'Ещё одна серия!'), G_('Απίστευτο!', 'Невероятно!'),
-  J_('Комбо-удар! 🥊'), J_('Режим отшельника активирован 🐸'), J_('Ультра-инстинкт: ответы на автомате ✨'), J_('Финальная форма 🔱'), J_('Тысяча клонов — и все отвечают верно 🍥'),
-];
-const COMFORT = [
-  G_('Κανένα πρόβλημα!', 'Никаких проблем!', 'Ошибки — это и есть учёба'), G_('Συνέχισε!', 'Продолжай!', 'Всё получится'),
-  G_('Σιγά σιγά!', 'Потихоньку!', 'Слово вернётся — и запомнится'), G_('Μην τα παρατάς!', 'Не сдавайся!', 'Каждая ошибка — шаг вперёд'),
-  G_('Θα τα καταφέρεις!', 'У тебя получится!', 'Точно'), G_('Δεν πειράζει!', 'Ничего страшного!', 'Это слово ещё вернётся'),
-  G_('Υπομονή!', 'Терпение!', 'Всё уляжется'), G_('Κουράγιο!', 'Держись!', 'Ты молодец'), G_('Πάμε πάλι!', 'Давай ещё раз!', 'Вторая попытка — самая сильная'),
-  J_('Наруто трижды провалил экзамен на генина — и стал Хокаге 🍥'), J_('Даже Гоку проигрывал. Потом становился сильнее 💪'),
-  J_('Ичиго тоже не сразу освоил банкай ⚔️'), J_('Это не ошибка — это тренировка при гравитации ×100 🏋️'),
-  J_('Рок Ли не умел ниндзюцу — и всё равно стал крутым 💚'), J_('Одиссей добирался домой 10 лет. У тебя всего лишь одно слово 🏛️'),
-  J_('Пикколо говорит: тренируйся ещё 🟢'), J_('Сенсей молча кивает: ещё раз 🥋'),
-  J_('Гинтоки тоже вечно должен за квартиру — и ничего, живёт 🏠'), J_('Мадао проиграл всё. А ты — всего одно слово 🕶️'),
-  J_('Шинпачи — это очки. Надень их и попробуй снова 👓'), J_('Кондо снова отвергнут, но не сдаётся. Будь как Кондо 💪'), J_('Кацура сбегает — и возвращается. Возвращайся и ты 🏃'),
-  J_('Какаши вечно опаздывает — и всё равно легенда ⏰'), J_('Хината верила в себя тихо и упорно. Верь и ты 💜'), J_('Гаара тоже начинал непросто — а стал Казекаге 🏜️'),
-  J_('Ренджи раз за разом проигрывал — и становился сильнее 🔴'), J_('Кон — плюшевый лев, и он не сдаётся. Ты тоже 🦁'),
-  J_('Ямча тоже падал. Зато как красиво 🪦'), J_('Гохан учился и сражался одновременно — справишься и ты 📚'),
-];
-let audioCtx = null;
-function tones(notes, type, vol) {
-  try {
-    audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-    const t0 = audioCtx.currentTime + 0.02;
-    for (const [f, at, dur] of notes) {
-      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-      o.type = type;
-      o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, t0 + at);
-      g.gain.exponentialRampToValueAtTime(vol, t0 + at + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);
-      o.connect(g).connect(audioCtx.destination);
-      o.start(t0 + at);
-      o.stop(t0 + at + dur + 0.05);
-    }
-  } catch {}
-}
-const bigFanfare = () => tones([[523, 0, 0.12], [523, 0.12, 0.12], [523, 0.24, 0.12], [698, 0.36, 0.5], [880, 0.36, 0.5], [784, 0.7, 0.14], [1047, 0.84, 0.6], [659, 0.84, 0.6]], 'triangle', 0.2);
-const fanfare = () => tones([[523, 0, 0.14], [659, 0.12, 0.14], [784, 0.24, 0.14], [1047, 0.36, 0.45], [784, 0.36, 0.45]], 'triangle', 0.18);
-const soft = () => tones([[392, 0, 0.22], [523, 0.18, 0.4]], 'sine', 0.14);
-
-const CELEBRATE = [
-  { cls: 'fire', icon: '🔥', title: 'Стрик продлён!', gr: 'Μπράβο σου!', tr: 'Молодец!' },
-  { cls: 'gold', icon: '🏆', title: 'Цель дня выполнена!', gr: 'Τα κατάφερες!', tr: 'Получилось!' },
-  { cls: 'sky', icon: '🚀', title: 'Ещё один день в копилку!', gr: 'Πάμε δυνατά!', tr: 'Жжём дальше!' },
-  { cls: 'sea', icon: '🌊', title: 'Сегодняшний день засчитан!', gr: 'Καλή συνέχεια!', tr: 'Удачи дальше!' },
-  { cls: 'sun', icon: '☀️', title: 'Есть дневная норма!', gr: 'Εξαιρετική δουλειά!', tr: 'Отличная работа!' },
-];
 function celebrate(force) {
   if (!cfg().cheer && !force) return;
-  const st = streak(), c = pick(CELEBRATE);
-  document.querySelector('.celebrate')?.remove();
-  const el = document.createElement('div');
-  el.className = `celebrate ${c.cls}`;
-  const bits = Array.from({ length: 40 }, () => `<i style="left:${rnd(0, 100)}%;animation-delay:${(Math.random() * 0.8).toFixed(2)}s;animation-duration:${(1.8 + Math.random() * 1.6).toFixed(2)}s;background:hsl(${rnd(0, 360)} 85% 60%);transform:rotate(${rnd(0, 360)}deg)"></i>`).join('');
-  el.innerHTML = `<div class="confetti">${bits}</div>
-    <div class="ccard"><div class="cicon">${c.icon}</div>
-      <div class="cnum">${st}</div><div class="cdays">${plural(st, 'день', 'дня', 'дней')} подряд</div>
-      <h3>${c.title}</h3><p class="greek">${c.gr}</p><p class="ctr">«${c.tr}»</p>
-      <small>Сегодня ${days[dayKey()] || 0} правильных · нажми, чтобы закрыть</small></div>`;
-  el.addEventListener('click', () => el.remove());
-  document.body.appendChild(el);
-  requestAnimationFrame(() => el.classList.add('show'));
-  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 500); }, cfg().toastSec * 2000);
-  if (cfg().cheerSound || force) bigFanfare();
-}
-
-const usedMsg = load('gt.usedMsg', {});
-function pickMsg(id, list) {
-  const used = new Set(usedMsg[id] || []);
-  let free = list.map((_, i) => i).filter(i => !used.has(i));
-  if (!free.length) { used.clear(); free = list.map((_, i) => i); }
-  const i = pick(free);
-  used.add(i);
-  usedMsg[id] = [...used];
-  save('gt.usedMsg', usedMsg);
-  return list[i];
-}
-function streakMsg(run) {
-  const own = STREAK_N[run];
-  if (own && Math.random() < 0.75) return J_(pickMsg(`n${run}`, own));
-  if (Math.random() < 0.5) return J_(pickMsg('nany', STREAK_ANY)(run));
-  return pickMsg('streak', STREAK);
-}
-
-const cheerNext = () => { const n = cfg().cheerEvery; return Math.max(1, rnd(n - 1, n + 1)); };
-
-function cheer(ok, run, big) {
-  if (!cfg().cheer) return;
-  cheerState.at = Date.now();
-  const c = big ? streakMsg(run) : ok ? pickMsg('praise', PRAISE) : pickMsg('comfort', COMFORT);
-  const sub = big ? `${run} ${plural(run, 'правильный', 'правильных', 'правильных')} подряд!` : c.gr ? c.ru : '';
-  document.querySelector('.toast')?.remove();
-  const t = document.createElement('div');
-  t.className = `toast ${ok ? 'good' : 'soft'}`;
-  t.innerHTML = `<div class="temoji">${big ? '🏆' : ok ? pick(['🎉', '⭐', '👏', '💪', '🌟']) : pick(['🤗', '🌱', '💙', '🙌'])}</div><div>${c.gr
-    ? `<b class="greek">${esc(c.gr)}</b><em>«${esc(c.tr)}»</em>`
-    : `<b class="joke">${esc(c.ru)}</b>`}${sub ? `<span>${esc(sub)}</span>` : ''}</div>`;
-  t.addEventListener('click', () => t.remove());
-  document.body.appendChild(t);
-  requestAnimationFrame(() => t.classList.add('show'));
-  setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); }, cfg().toastSec * 1000);
-  if (cfg().cheerSound) (big ? bigFanfare : ok ? fanfare : soft)();
+  const st = streak();
+  celebrateCard(pickCelebrate('celebrate'), { num: st, numLabel: `${plural(st, 'день', 'дня', 'дней')} подряд`, small: `Сегодня ${days[dayKey()] || 0} правильных`, cfg: cfg(), sound: cfg().cheerSound || force });
 }
 
 const RING_SIZE = 5;
@@ -1291,24 +1175,8 @@ function grade(ok, given, feedback = true) {
     save('gt.items', items);
   } else recordItem(s.mode, s.opts, q, ok, given, cheated);
   const reached = ok ? bumpDay() : false;
-  cheerState.run = ok ? cheerState.run + 1 : 0;
-  s.run = cheerState.run;
   const unknown = given === null && !ok;
-  if (!unknown) cheerState.since++;
-  cheerState.next ||= cheerNext();
-  if (reached) {
-    cheerState.since = 0;
-    cheerState.next = cheerNext();
-    celebrate();
-  } else if (ok && s.run % 5 === 0) {
-    cheerState.since = 0;
-    cheerState.next = cheerNext();
-    cheer(true, s.run, true);
-  } else if (!unknown && cheerState.since >= cheerState.next && Date.now() - (cheerState.at || 0) >= cfg().cheerGap * 1000) {
-    cheerState.since = 0;
-    cheerState.next = cheerNext();
-    cheer(ok, s.run, false);
-  }
+  s.run = cheerRules(cheerState, { ok, unknown, reached, cfg: cfg(), onReached: () => celebrate() });
   save('gt.cheer', cheerState);
   updateScore();
   if (feedback) showFeedback(raw, given, cheated);

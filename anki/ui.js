@@ -5,6 +5,12 @@ import { previewIntervals } from './sched.js';
 import { accounts, account, saveAccounts, updateAccount, getCol, putCol, deleteAccountData, getMedia, putMedia, listMedia, clearMedia } from './store.js';
 import { readPackage, writePackage } from './pkg.js';
 import * as droid from './droid.js';
+import { cheerer, celebrateCard, pickCelebrate } from '../cheer/cheer.js';
+
+const ankiCheer = cheerer('gt.anki.cheer');
+function deckDone(count, name) {
+  if (count) celebrateCard(pickCelebrate('deckDone'), { num: count, numLabel: count === 1 ? 'карточка за подход' : count < 5 ? 'карточки за подход' : 'карточек за подход', small: name });
+}
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const cols = new Map();
@@ -431,13 +437,14 @@ async function renderStudy(acc, did) {
   if (!col) return renderDecks(acc);
   const deck = col.deck(did);
   ui.title(deck ? deck.name.split('::').pop() : acc.name);
-  let undo = null, undoId = 0;
+  let undo = null, undoId = 0, answered = 0, partied = false;
   let last = 0;
   const goBack = () => { if (!undo) return; col.undo(undo); undo = null; show(0, undoId); };
   const show = async (skip = 0, forceId = 0) => {
     const c = col.counts(did);
     const card = forceId ? col.one('select * from cards where id=?', [forceId]) : col.nextCard(did, skip);
     if (!card) {
+      if (!partied) { partied = true; deckDone(answered, deck?.name.split('::').pop()); }
       ui.view.innerHTML = `<div class="card"><div class="mid">🎉</div><p>На сегодня в этой колоде всё.</p></div>
         ${undo ? '<button class="wide ghost2" id="undo">↶ Назад к последней карточке</button>' : ''}
         <a class="wide btnlink2" href="#/anki/${acc.id}">К колодам</a>`;
@@ -467,6 +474,8 @@ async function renderStudy(acc, did) {
       last = Date.now();
       undo = col.answer(card, rating, Date.now() - started).undo;
       undoId = card.id;
+      if (!forceId) answered++;
+      ankiCheer.answer(rating > 1);
       show(card.id);
     };
     let keys = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); reveal(); } };
@@ -859,7 +868,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 addEventListener('pagehide', () => { flushDroid().catch(() => {}); });
 
 async function renderDroidStudy(acc, did) {
-  let busyAns = false;
+  let busyAns = false, answered = 0, partied = false;
   const backBtn = () => droidPending ? '<button class="reflink" id="ankiBack">↶ Назад</button>' : '';
   const loadView = async (c) => {
     const card = await droid.card(c.nid, c.ord);
@@ -887,6 +896,7 @@ async function renderDroidStudy(acc, did) {
     if (deck) ui.title(deck.name.split('::').pop());
     const goBack = () => { if (droidPending) { const p = droidPending; droidPending = null; show(p.view); } };
     if (!v) {
+      if (!partied) { partied = true; deckDone(answered, deck?.name.split('::').pop()); }
       ui.view.innerHTML = `<div class="card"><div class="mid">🎉</div><p>На сегодня в этой колоде всё.</p></div>
         ${droidPending ? '<button class="wide ghost2" id="ankiBack">↶ Назад к последней карточке</button>' : ''}
         <a class="wide btnlink2" href="#/anki/${acc.id}">К колодам</a>`;
@@ -910,7 +920,12 @@ async function renderDroidStudy(acc, did) {
       busyAns = false;
       show();
     };
-    const answer = (ease) => act(async () => { await flushDroid(); droidPending = { c, ease, ms: Date.now() - started, view: v }; });
+    const answer = (ease) => act(async () => {
+      await flushDroid();
+      droidPending = { c, ease, ms: Date.now() - started, view: v };
+      if (!back) answered++;
+      ankiCheer.answer(ease > 1);
+    });
     ui.view.querySelector('#bury').onclick = () => act(async () => { await flushDroid(); await droid.bury(c); });
     ui.view.querySelector('#ankiBack')?.addEventListener('click', goBack);
     const reveal = () => {
