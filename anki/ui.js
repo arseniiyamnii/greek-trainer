@@ -380,11 +380,11 @@ async function renderStudy(acc, did) {
     const face = ui.view.querySelector('#face');
     face.append(cardFrame(qs.html, r.css));
     const say = qs.sounds.length || as.sounds.length ? ttsFrom(col.val('select flds from notes where id=?', [card.nid]).split('\x1f')) : null;
-    soundButtons(qs.sounds, [], say);
+    soundButtons(qs.sounds, [], say, 'front');
     ui.view.querySelector('#undo')?.addEventListener('click', () => { col.undo(undo); undo = null; show(); });
     const reveal = () => {
       face.replaceChildren(cardFrame(as.html, r.css));
-      soundButtons(as.sounds, qs.sounds, say);
+      soundButtons(as.sounds, qs.sounds, say, 'back');
       const iv = previewIntervals(card, col.ctxFor(card), col.useFsrs);
       keys = grade(face, ui.view.querySelector('#act'), [iv[0], iv[2]], () => answer(1), () => answer(3));
     };
@@ -399,7 +399,7 @@ async function renderStudy(acc, did) {
     face.onclick = () => { if (!face.dataset.revealed) reveal(); };
     document.onkeydown = (e) => { if (location.hash.includes('/study/') && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) keys(e); };
   };
-  const soundButtons = (list, skip, say) => soundBox(acc, ui.view.querySelector('#snd'), list, skip, null, say);
+  const soundButtons = (list, skip, say, side) => soundBox(acc, ui.view.querySelector('#snd'), list, skip, null, say, side);
   show();
 }
 
@@ -446,6 +446,7 @@ async function renderSettings(acc) {
     ${formRow('Название блока', `<input id="sName" value="${esc(acc.name)}">`)}
     ${web ? `<p class="hint">Аккаунт: ${esc(acc.user || '—')} · сервер: ${esc(acc.server || ANKIWEB)}</p>` : ''}
     ${col ? `<label class="row"><input type="checkbox" id="sFsrs" ${col.useFsrs ? 'checked' : ''}> Планировщик FSRS (иначе SM-2)</label>` : ''}
+    ${audioPrefsHtml(acc)}
     <h3>Экспорт</h3>
     <button class="wide ghost2" id="eCol" ${col ? '' : 'disabled'}>📤 Вся коллекция с прогрессом (.colpkg)</button>
     <p class="hint">.colpkg при импорте в AnkiDroid/Anki <b>заменяет</b> там всю коллекцию. .apkg добавляет новые карточки, но прогресс уже существующих карточек Anki при импорте не обновляет.</p>
@@ -461,6 +462,7 @@ async function renderSettings(acc) {
   const $ = (s) => ui.view.querySelector(s);
   const msg = (t) => { $('#syncMsg').textContent = t; };
   $('#sName').onchange = (e) => { updateAccount(acc.id, { name: e.target.value.trim() || acc.name }); ui.title('Настройки · ' + (e.target.value.trim() || acc.name)); };
+  bindAudioPrefs(acc);
   $('#sFsrs')?.addEventListener('change', (e) => { col.setConfig('fsrs', e.target.checked); col.touch(); });
   $('#eCol').onclick = () => exportPkg(acc, 'colpkg', msg);
   $('#eApkg').onclick = () => exportPkg(acc, 'apkg', msg);
@@ -516,7 +518,22 @@ function speak(say, done) {
   u.onerror = () => done?.();
   speechSynthesis.speak(u);
 }
-async function soundBox(acc, box, list, skip = [], fixHref = null, say = null) {
+function autoplayOn(acc, side) {
+  const a = account(acc.id) || acc;
+  return side === 'back' ? a.autoBack !== false : a.autoFront !== false;
+}
+function audioPrefsHtml(acc) {
+  return `<h3>Автопроигрывание звука</h3>
+    <label class="row"><input type="checkbox" id="apFront" ${acc.autoFront !== false ? 'checked' : ''}> На лицевой стороне (вопрос)</label>
+    <label class="row"><input type="checkbox" id="apBack" ${acc.autoBack !== false ? 'checked' : ''}> На обороте (ответ)</label>
+    <p class="hint">Кнопка 🔊 работает всегда. Настройка своя у каждого блока.</p>`;
+}
+function bindAudioPrefs(acc) {
+  ui.view.querySelector('#apFront').onchange = (e) => updateAccount(acc.id, { autoFront: e.target.checked });
+  ui.view.querySelector('#apBack').onchange = (e) => updateAccount(acc.id, { autoBack: e.target.checked });
+}
+
+async function soundBox(acc, box, list, skip = [], fixHref = null, say = null, side = 'front') {
   stopSound();
   const token = playToken;
   box.innerHTML = '';
@@ -536,7 +553,8 @@ async function soundBox(acc, box, list, skip = [], fixHref = null, say = null) {
     box.append(b);
   });
   if (missing && fixHref) box.insertAdjacentHTML('beforeend', `<a class="hint" href="${fixHref}">${say ? 'синтез речи вместо записи' : 'нет звука'} — загрузить медиа</a>`);
-  const auto = list.map((f, i) => i).filter((i) => !skip.includes(list[i]) && (urls[i] || say));
+  const frontPlayed = autoplayOn(acc, 'front');
+  const auto = list.map((f, i) => i).filter((i) => !(frontPlayed && skip.includes(list[i])) && (urls[i] || say));
   let spoke = false;
   const playAt = (k) => {
     if (k >= auto.length || token !== playToken) return;
@@ -549,7 +567,7 @@ async function soundBox(acc, box, list, skip = [], fixHref = null, say = null) {
     } else if (!spoke) { spoke = true; speak(say, () => { if (token === playToken) playAt(k + 1); }); }
     else playAt(k + 1);
   };
-  playAt(0);
+  if (autoplayOn(acc, side)) playAt(0);
 }
 
 const mediaUrls = new Map();
@@ -776,8 +794,8 @@ async function renderDroidStudy(acc, did) {
     try { info = await droid.noteInfo(c.nid); css = await droid.modelCss(info.mid); } catch {}
     face.append(cardFrame(qs.html, css));
     const say = qs.sounds.length || as.sounds.length ? ttsFrom(info.fields) : null;
-    const snd = (list, skip = []) => soundBox(acc, ui.view.querySelector('#snd'), list, skip, `#/anki/${acc.id}/settings`, say);
-    snd(qs.sounds);
+    const snd = (list, skip, side) => soundBox(acc, ui.view.querySelector('#snd'), list, skip, `#/anki/${acc.id}/settings`, say, side);
+    snd(qs.sounds, [], 'front');
     const act = async (fn) => {
       if (busyAns) return;
       busyAns = true;
@@ -788,7 +806,7 @@ async function renderDroidStudy(acc, did) {
     ui.view.querySelector('#bury').onclick = () => act(() => droid.bury(c));
     const reveal = () => {
       face.replaceChildren(cardFrame(as.html, css));
-      snd(as.sounds, qs.sounds);
+      snd(as.sounds, qs.sounds, 'back');
       const good = c.buttons === 4 ? 3 : 2;
       keys = grade(face, ui.view.querySelector('#act'), [c.times[0] || '', c.times[good - 1] || ''], () => act(() => droid.answer(c, 1, Date.now() - started)), () => act(() => droid.answer(c, good, Date.now() - started)));
     };
@@ -810,6 +828,7 @@ async function renderDroidSettings(acc) {
     ${formRow('Название блока', `<input id="sName" value="${esc(acc.name)}">`)}
     <p>Колоды AnkiDroid в этом блоке (ничего не выбрано — все):</p>
     ${roots.map((d) => `<label class="row"><input type="checkbox" value="${d.id}" ${acc.decks?.includes(d.id) ? 'checked' : ''}> ${esc(d.name)}</label>`).join('') || '<p class="hint">Список колод недоступен</p>'}
+    ${audioPrefsHtml(acc)}
     <h3>Звук и картинки</h3>
     <p class="hint">Android не даёт другим приложениям читать медиа AnkiDroid. Экспортируй колоду в AnkiDroid (⋮ у колоды → Экспорт, с медиа) и загрузи файл сюда один раз — повторить, когда появятся новые карточки с медиа.</p>
     <button class="wide ghost2" id="sMedia">📥 Загрузить медиа из .apkg/.colpkg</button>
@@ -819,6 +838,7 @@ async function renderDroidSettings(acc) {
   const $ = (s) => ui.view.querySelector(s);
   $('#sName').onchange = (e) => { updateAccount(acc.id, { name: e.target.value.trim() || acc.name }); ui.title('Настройки · ' + (e.target.value.trim() || acc.name)); };
   ui.view.querySelectorAll('input[type=checkbox]').forEach((cb) => cb.onchange = () => updateAccount(acc.id, { decks: [...ui.view.querySelectorAll('input[type=checkbox]:checked')].map((c) => c.value) }));
+  bindAudioPrefs(acc);
   $('#sMedia').onclick = () => pickFile(async (file) => {
     const msg = (t) => { $('#syncMsg').textContent = t; };
     try { const n = await importMedia(acc.id, file, msg); msg(`✓ Загружено медиафайлов: ${n}`); } catch (e) { msg('Ошибка: ' + e.message); }
