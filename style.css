@@ -324,6 +324,8 @@ table.typ td small { font-size: 11px; color: var(--muted); }
 .anki-card[data-dir="again"] { border-color: var(--bad); box-shadow: 0 0 0 calc(var(--sw) * 3px) var(--bad); }
 .anki-card[data-dir="good"]::after { content: 'Хорошо'; color: var(--ok); left: 10px; }
 .anki-card[data-dir="again"]::after { content: 'Снова'; color: var(--bad); right: 10px; }
+.anki-card[data-dir="show"] { border-color: var(--accent); box-shadow: 0 0 0 calc(var(--sw) * 3px) var(--accent); }
+.anki-card[data-dir="show"]::after { content: 'Ответ'; color: var(--accent); left: 50%; transform: translateX(-50%); }
 .anki-frame { display: block; width: 100%; height: 160px; border: 0; pointer-events: none; }
 .anki-ans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .swipe-hint { margin-top: 8px; font-size: 13px; }

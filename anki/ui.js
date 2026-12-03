@@ -51,7 +51,7 @@ function cacheCounts(id) {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') for (const id of saveTimers.keys()) persist(id);
 });
-addEventListener('hashchange', () => { stopSound(); if (ui) clearSwipe(ui.view); });
+addEventListener('hashchange', () => { if (location.hash.includes('/study/')) return; stopSound(); if (ui) clearSwipe(ui.view); });
 window.__beforeNativeReload = () => Promise.all([...saveTimers.keys()].map((id) => persist(id)));
 
 function client(acc) {
@@ -297,7 +297,7 @@ function clearSwipe(area) {
   area.style.touchAction = '';
 }
 
-function swipeable(el, onLeft, onRight) {
+function swipeable(el, onLeft, onRight, fly = true) {
   const area = ui.view;
   let id = null, x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = null, samples = [];
   const width = () => el.offsetWidth || area.offsetWidth || 360;
@@ -327,7 +327,7 @@ function swipeable(el, onLeft, onRight) {
     samples.push([e.timeStamp, e.clientX]);
     if (samples.length > 6) samples.shift();
     el.style.transform = `translateX(${dx}px) rotate(${dx / width() * 8}deg)`;
-    el.dataset.dir = dx > 0 ? 'good' : 'again';
+    el.dataset.dir = fly ? (dx > 0 ? 'good' : 'again') : 'show';
     el.style.setProperty('--sw', Math.min(1, Math.abs(dx) / limit()));
   };
   const end = (e) => {
@@ -338,7 +338,11 @@ function swipeable(el, onLeft, onRight) {
     const [ta, xa] = samples[0];
     const v = (e.clientX - xa) / Math.max(1, e.timeStamp - ta);
     const fling = Math.abs(dx) > 30 && Math.abs(v) > 0.35 && Math.sign(v) === Math.sign(dx);
-    if (Math.abs(dx) > limit() || fling) {
+    if ((Math.abs(dx) > limit() || fling) && !fly) {
+      clearSwipe(area);
+      reset();
+      (dx > 0 ? onRight : onLeft)();
+    } else if (Math.abs(dx) > limit() || fling) {
       clearSwipe(area);
       el.onclick = null;
       const w = width();
@@ -349,6 +353,11 @@ function swipeable(el, onLeft, onRight) {
   };
   area.onpointerup = end;
   area.onpointercancel = (e) => { if (e.pointerId === id) { id = null; mode = null; reset(); } };
+}
+
+function frontSounds(html) {
+  const i = html.search(/<hr[^>]*id=["']?answer/i);
+  return i < 0 ? [] : sounds(html.slice(0, i)).sounds;
 }
 
 function sounds(html) {
@@ -392,7 +401,7 @@ async function renderStudy(acc, did) {
     ui.view.innerHTML = `<div class="score"><span class="new">${c.new}</span> · <span class="lrn">${c.learn}</span> · <span class="rev">${c.review}</span>${undo ? '<button class="reflink" id="undo" style="margin-left:auto">↶ Отменить</button>' : ''}</div>
       <div class="anki-card" id="face"></div>
       <div id="snd" class="play"></div>
-      <div id="act"><button class="wide" id="showA">Показать ответ</button></div>`;
+      <div id="act"><button class="wide" id="showA">Показать ответ</button><p class="hint center swipe-hint">Смахни в любую сторону — ответ</p></div>`;
     const face = ui.view.querySelector('#face');
     face.append(cardFrame(qs.html, r.css));
     const say = qs.sounds.length || as.sounds.length ? ttsFrom(col.val('select flds from notes where id=?', [card.nid]).split('\x1f')) : null;
@@ -400,7 +409,7 @@ async function renderStudy(acc, did) {
     ui.view.querySelector('#undo')?.addEventListener('click', () => { col.undo(undo); undo = null; show(); });
     const reveal = () => {
       face.replaceChildren(cardFrame(as.html, r.css));
-      soundButtons(as.sounds, qs.sounds, say, 'back');
+      soundButtons(as.sounds, frontSounds(r.a), say, 'back');
       const iv = previewIntervals(card, col.ctxFor(card), col.useFsrs);
       keys = grade(face, ui.view.querySelector('#act'), [iv[0], iv[2]], () => answer(1), () => answer(3));
     };
@@ -413,6 +422,7 @@ async function renderStudy(acc, did) {
     let keys = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); reveal(); } };
     ui.view.querySelector('#showA').onclick = reveal;
     face.onclick = () => { if (!face.dataset.revealed) reveal(); };
+    swipeable(face, reveal, reveal, false);
     document.onkeydown = (e) => { if (location.hash.includes('/study/') && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) keys(e); };
   };
   const soundButtons = (list, skip, say, side) => soundBox(acc, ui.view.querySelector('#snd'), list, skip, null, say, side);
@@ -569,7 +579,7 @@ async function soundBox(acc, box, list, skip = [], fixHref = null, say = null, s
     box.append(b);
   });
   if (missing && fixHref) box.insertAdjacentHTML('beforeend', `<a class="hint" href="${fixHref}">${say ? 'синтез речи вместо записи' : 'нет звука'} — загрузить медиа</a>`);
-  const frontPlayed = autoplayOn(acc, 'front');
+  const frontPlayed = side === 'back' && autoplayOn(acc, 'front');
   const auto = list.map((f, i) => i).filter((i) => !(frontPlayed && skip.includes(list[i])) && (urls[i] || say));
   let spoke = false;
   const playAt = (k) => {
@@ -804,7 +814,7 @@ async function renderDroidStudy(acc, did) {
     ui.view.innerHTML = `<div class="score">${deck ? `<span class="new">${deck.new}</span> · <span class="lrn">${deck.learn}</span> · <span class="rev">${deck.review}</span>` : ''}<button class="reflink" id="bury" style="margin-left:auto">⏭ Отложить</button></div>
       <div class="anki-card" id="face"></div>
       <div id="snd" class="play"></div>
-      <div id="act"><button class="wide" id="showA">Показать ответ</button></div>`;
+      <div id="act"><button class="wide" id="showA">Показать ответ</button><p class="hint center swipe-hint">Смахни в любую сторону — ответ</p></div>`;
     const face = ui.view.querySelector('#face');
     let info = { mid: null, fields: [] }, css = '';
     try { info = await droid.noteInfo(c.nid); css = await droid.modelCss(info.mid); } catch {}
@@ -822,13 +832,14 @@ async function renderDroidStudy(acc, did) {
     ui.view.querySelector('#bury').onclick = () => act(() => droid.bury(c));
     const reveal = () => {
       face.replaceChildren(cardFrame(as.html, css));
-      snd(as.sounds, qs.sounds, 'back');
+      snd(as.sounds, frontSounds(card.answer), 'back');
       const good = c.buttons === 4 ? 3 : 2;
       keys = grade(face, ui.view.querySelector('#act'), [c.times[0] || '', c.times[good - 1] || ''], () => act(() => droid.answer(c, 1, Date.now() - started)), () => act(() => droid.answer(c, good, Date.now() - started)));
     };
     let keys = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); reveal(); } };
     ui.view.querySelector('#showA').onclick = reveal;
     face.onclick = () => { if (!face.dataset.revealed) reveal(); };
+    swipeable(face, reveal, reveal, false);
     document.onkeydown = (e) => { if (location.hash.includes('/study/') && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) keys(e); };
   };
   ui.view.innerHTML = '<p class="hint center">Беру карточку из AnkiDroid…</p>';
