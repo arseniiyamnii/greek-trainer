@@ -430,7 +430,7 @@ const SCRIPTS = [[/[\u0370-\u03ff\u1f00-\u1fff]/, 'el-GR'], [/[\u3040-\u30ff\u4e
 function ttsFrom(fields) {
   for (const f of fields) {
     if (/\[sound:/.test(f)) continue;
-    const text = f.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&[a-z]+;/gi, '').replace(/\s+/g, ' ').trim();
+    const text = f.replace(/\[[^\]]*\]/g, '').replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&[a-z]+;/gi, '').replace(/\s+/g, ' ').trim();
     if (!text || text.length > 300) continue;
     const hit = SCRIPTS.find(([re]) => re.test(text));
     if (hit) return { text, lang: hit[1] };
