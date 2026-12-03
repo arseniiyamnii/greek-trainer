@@ -147,6 +147,28 @@ const checkTime = (s, h, m, twelve) => {
 };
 const checkDate = (s, d, m) => { const p = parseDate(s); return !!p && p.d === d && p.m === m; };
 
+const wordUnits = (n, pre) => (n <= 20 || n % 10 === 0 ? [`${pre}${n}`] : [`${pre}${n - n % 10}`, `${pre}${n % 10}`]);
+const SPOKEN_UNITS = [...Array.from({ length: 12 }, (_, i) => `h${i + 1}`), ...Array.from({ length: 12 }, (_, i) => `m${i * 5}`)];
+const DIGITAL_UNITS = [...Array.from({ length: 19 }, (_, i) => `h${i + 5}`), ...Array.from({ length: 21 }, (_, i) => `m${i}`), 'm30', 'm40', 'm50'];
+function timeParts(h, m, style) {
+  if (style === 'digital') {
+    const mins = m === 0 ? ['m0'] : wordUnits(m, 'm');
+    return { hour: [`h${h}`], min: mins };
+  }
+  const word = m > 30 ? (h === 12 ? 1 : h + 1) : h;
+  return { hour: [`h${word}`], min: [`m${m}`] };
+}
+const dayUnits = d => (d === 1 ? ['d1'] : d === 21 || d === 31 ? [`d${d - 1}`, 'dμία'] : wordUnits(d, 'd'));
+const DATE_UNITS = [...Array.from({ length: 20 }, (_, i) => `d${i + 1}`), 'd30', 'dμία', ...Array.from({ length: 12 }, (_, i) => `M${i + 1}`)];
+function partsRecord(sc, q, given, ok) {
+  const hit = ok ? () => true : given === null ? () => false : q.partHit(given);
+  for (const [group, keys] of Object.entries(q.parts)) {
+    const g = hit(group);
+    for (const k of keys) sc[k] = g ? (sc[k] || 0) + 1 : 0;
+  }
+}
+const partsScore = (q, sc) => Object.values(q.parts).flat().reduce((a, k) => a + Math.min(sc[k] || 0, 2) - 2, 0) / 2;
+
 function letterTable() {
   return `<table class="ref">${LETTERS.map(l => `<tr ${sayAttr(l.name)}><td class="greek lg">${l.up} ${l.lo.replace(' / ', ' ')}</td><td class="greek">${l.name}<br><small>${l.ru}</small></td><td>${l.sound}${l.note ? `<br><small>${l.note}</small>` : ''}</td></tr>`).join('')}</table>`;
 }
@@ -449,16 +471,20 @@ const MODES = [
   {
     id: 'time', group: 'Время', title: 'Время', sub: 'и τέταρτο, παρά, μισή', kind: 'input', inputmode: 'numeric', placeholder: '3:45',
     options: [DIR, { key: 'style', label: 'Стиль', values: [['spoken', 'разговорное'], ['digital', 'табло 24ч']] }],
-    size: o => (o.style === 'digital' ? 19 * 60 : 144),
+    units: o => (o.style === 'digital' ? DIGITAL_UNITS : SPOKEN_UNITS),
+    size: o => (o.style === 'digital' ? DIGITAL_UNITS : SPOKEN_UNITS).length,
+    record: partsRecord,
+    freshScore: partsScore,
     gen(o) {
-      if (o.style === 'digital') {
-        const h = rnd(5, 23), m = rnd(0, 59);
-        const shown = `${h}:${pad2(m)}`;
-        return { key: shown, say: G.timeDigital(h, m), display: shown, answer: shown, html: timeGloss(h, m, false), check: s => checkTime(s, h, m, false) };
-      }
-      const h = rnd(1, 12), m = rnd(0, 11) * 5;
+      const digital = o.style === 'digital';
+      const h = digital ? rnd(5, 23) : rnd(1, 12), m = digital ? rnd(0, 59) : rnd(0, 11) * 5;
       const shown = `${h}:${pad2(m)}`;
-      return { key: shown, say: G.timeSpoken(h, m), display: shown, answer: shown, html: timeGloss(h, m, true), check: s => checkTime(s, h, m, true) };
+      const partHit = s => g => {
+        const p = parseTime(s);
+        if (!p) return false;
+        return g === 'min' ? p.m === m : digital ? p.h === h : (p.h % 12 || 12) === h;
+      };
+      return { key: shown, say: digital ? G.timeDigital(h, m) : G.timeSpoken(h, m), display: shown, answer: shown, html: timeGloss(h, m, !digital), check: s => checkTime(s, h, m, !digital), parts: timeParts(h, m, o.style), partHit };
     },
     ref: () => ({
       placeholder: '3:45', inputmode: 'numeric',
@@ -488,12 +514,16 @@ const MODES = [
   {
     id: 'dates', group: 'Время', title: 'Даты', sub: 'πέντε Μαρτίου → 5.3', kind: 'input', inputmode: 'decimal', placeholder: '5.3',
     options: [DIR],
-    size: () => 365,
+    units: () => DATE_UNITS,
+    size: () => DATE_UNITS.length,
+    record: partsRecord,
+    freshScore: partsScore,
     gen() {
       const m = rnd(1, 12);
       const d = rnd(1, DAYS_IN_MONTH[m - 1]);
       const shown = `${d}.${pad2(m)}`;
-      return { key: shown, say: G.date(d, m), display: `${d} ${MONTHS_RU_GEN[m - 1]}`, answer: shown, check: s => checkDate(s, d, m) };
+      const partHit = s => g => { const p = parseDate(s); return !!p && (g === 'day' ? p.d === d : p.m === m); };
+      return { key: shown, say: G.date(d, m), display: `${d} ${MONTHS_RU_GEN[m - 1]}`, answer: shown, check: s => checkDate(s, d, m), parts: { day: dayUnits(d), month: [`M${m}`] }, partHit };
     },
     ref: () => ({
       placeholder: '5.3', inputmode: 'decimal',
@@ -540,6 +570,21 @@ const GOALS = {
   calendar: [{ what: 'days' }, { what: 'months' }],
 };
 for (const m of MODES) if (!m.goals) m.goals = GOALS[m.id] || [{}];
+
+for (const [sid, sc] of Object.entries(items)) {
+  const time = sid.startsWith('time|'), date = sid.startsWith('dates|');
+  if (!time && !date) continue;
+  let moved = false;
+  for (const [k, v] of Object.entries(sc)) {
+    const t = time && k.match(/^(\d+):(\d\d)$/), d = date && k.match(/^(\d+)\.(\d\d)$/);
+    if (!t && !d) continue;
+    const parts = t ? Object.values(timeParts(+t[1], +t[2], sid.includes('|digital') ? 'digital' : 'spoken')).flat() : [...dayUnits(+d[1]), `M${+d[2]}`];
+    for (const u of parts) sc[u] = Math.max(sc[u] || 0, v);
+    delete sc[k];
+    moved = true;
+  }
+  if (moved) save('gt.items', items);
+}
 const ONLY = { key: 'only', label: 'Очередь', values: [['all', 'все карточки'], ['new', 'только невыученные']] };
 for (const m of MODES) {
   if (!examable(m)) continue;
