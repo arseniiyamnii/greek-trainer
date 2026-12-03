@@ -51,7 +51,7 @@ function cacheCounts(id) {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') for (const id of saveTimers.keys()) persist(id);
 });
-addEventListener('hashchange', () => { if (location.hash.includes('/study/')) return; stopSound(); if (ui) clearSwipe(ui.view); });
+addEventListener('hashchange', () => { if (location.hash.includes('/study/')) return; stopSound(); clearSwipe(document.documentElement); });
 window.__beforeNativeReload = () => Promise.all([...saveTimers.keys()].map((id) => persist(id)));
 
 function client(acc) {
@@ -298,7 +298,7 @@ function clearSwipe(area) {
 }
 
 function swipeable(el, onLeft, onRight, fly = true) {
-  const area = ui.view;
+  const area = document.documentElement;
   let id = null, x0 = 0, y0 = 0, t0 = 0, dx = 0, mode = null, samples = [];
   const width = () => el.offsetWidth || area.offsetWidth || 360;
   const limit = () => Math.min(90, width() * 0.22);
