@@ -36,14 +36,15 @@ export async function decks() {
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function next(did) {
-  const rows = await q('schedule', { selection: 'limit=?,deckID=?', selectionArgs: ['1', String(did)] });
-  const r = rows[0];
-  if (!r) return null;
-  let times = [];
-  try { times = JSON.parse(r.next_review_times); } catch {}
-  return { nid: String(r.note_id), ord: String(r.ord), buttons: +r.button_count || 4, times };
+export async function queue(did, limit = 1) {
+  const rows = await q('schedule', { selection: 'limit=?,deckID=?', selectionArgs: [String(limit), String(did)] });
+  return rows.map((r) => {
+    let times = [];
+    try { times = JSON.parse(r.next_review_times); } catch {}
+    return { nid: String(r.note_id), ord: String(r.ord), buttons: +r.button_count || 4, times };
+  });
 }
+export async function next(did) { return (await queue(did, 1))[0] || null; }
 
 export async function card(nid, ord) {
   const rows = await q(`notes/${nid}/cards/${ord}`, { projection: ['question', 'answer', 'deck_id', 'card_name'] });

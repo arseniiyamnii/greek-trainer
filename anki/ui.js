@@ -52,7 +52,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') for (const id of saveTimers.keys()) persist(id);
 });
 addEventListener('hashchange', () => { if (location.hash.includes('/study/')) return; stopSound(); clearSwipe(); });
-window.__beforeNativeReload = () => Promise.all([...saveTimers.keys()].map((id) => persist(id)));
+window.__beforeNativeReload = () => Promise.all([...saveTimers.keys()].map((id) => persist(id)).concat(flushDroid().catch(() => {})));
 
 function client(acc) {
   const c = new SyncClient(acc.server || ANKIWEB, acc.hkey || '');
@@ -431,30 +431,31 @@ async function renderStudy(acc, did) {
   if (!col) return renderDecks(acc);
   const deck = col.deck(did);
   ui.title(deck ? deck.name.split('::').pop() : acc.name);
-  let undo = null;
+  let undo = null, undoId = 0;
   let last = 0;
-  const show = async (skip = 0) => {
+  const goBack = () => { if (!undo) return; col.undo(undo); undo = null; show(0, undoId); };
+  const show = async (skip = 0, forceId = 0) => {
     const c = col.counts(did);
-    const card = col.nextCard(did, skip);
+    const card = forceId ? col.one('select * from cards where id=?', [forceId]) : col.nextCard(did, skip);
     if (!card) {
       ui.view.innerHTML = `<div class="card"><div class="mid">🎉</div><p>На сегодня в этой колоде всё.</p></div>
-        ${undo ? '<button class="wide ghost2" id="undo">↶ Отменить последний ответ</button>' : ''}
+        ${undo ? '<button class="wide ghost2" id="undo">↶ Назад к последней карточке</button>' : ''}
         <a class="wide btnlink2" href="#/anki/${acc.id}">К колодам</a>`;
-      ui.view.querySelector('#undo')?.addEventListener('click', () => { col.undo(undo); undo = null; show(); });
+      ui.view.querySelector('#undo')?.addEventListener('click', goBack);
       return;
     }
     const r = col.render(card);
     const qs = sounds(await withMedia(acc, r.q)), as = sounds(await withMedia(acc, r.a));
     const started = Date.now();
-    ui.view.innerHTML = `<div class="score"><span class="new">${c.new}</span> · <span class="lrn">${c.learn}</span> · <span class="rev">${c.review}</span>${undo ? '<button class="reflink" id="undo" style="margin-left:auto">↶ Отменить</button>' : ''}</div>
+    ui.view.innerHTML = `<div class="score"><span class="new">${c.new}</span> · <span class="lrn">${c.learn}</span> · <span class="rev">${c.review}</span>${undo ? '<button class="reflink" id="undo" style="margin-left:auto">↶ Назад</button>' : ''}</div>
       <div class="anki-card" id="face"></div>
       <div id="snd" class="play"></div>
       <div id="act"><button class="wide" id="showA">Показать ответ</button><p class="hint center swipe-hint">Смахни в любую сторону — ответ</p></div>`;
     const face = ui.view.querySelector('#face');
     face.append(cardFrame(qs.html, r.css));
     const say = qs.sounds.length || as.sounds.length ? ttsFrom(col.val('select flds from notes where id=?', [card.nid]).split('\x1f')) : null;
-    soundButtons(qs.sounds, [], say, 'front');
-    ui.view.querySelector('#undo')?.addEventListener('click', () => { col.undo(undo); undo = null; show(); });
+    if (!forceId) soundButtons(qs.sounds, [], say, 'front');
+    ui.view.querySelector('#undo')?.addEventListener('click', goBack);
     const reveal = () => {
       face.replaceChildren(cardFrame(as.html, r.css));
       soundButtons(as.sounds, frontSounds(r.a), say, 'back');
@@ -465,13 +466,21 @@ async function renderStudy(acc, did) {
       if (Date.now() - last < 300) return;
       last = Date.now();
       undo = col.answer(card, rating, Date.now() - started).undo;
+      undoId = card.id;
       show(card.id);
     };
     let keys = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); reveal(); } };
-    ui.view.querySelector('#showA').onclick = reveal;
-    face.onclick = () => { if (!face.dataset.revealed) reveal(); };
-    swipeable(face, reveal, reveal, false);
-    document.onkeydown = (e) => { if (location.hash.includes('/study/') && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) keys(e); };
+    if (forceId) reveal();
+    else {
+      ui.view.querySelector('#showA').onclick = reveal;
+      face.onclick = () => { if (!face.dataset.revealed) reveal(); };
+      swipeable(face, reveal, reveal, false);
+    }
+    document.onkeydown = (e) => {
+      if (!location.hash.includes('/study/') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      if (e.key === 'Backspace' || e.key === 'z') { e.preventDefault(); goBack(); return; }
+      keys(e);
+    };
   };
   const soundButtons = (list, skip, say, side) => soundBox(acc, ui.view.querySelector('#snd'), list, skip, null, say, side);
   show();
@@ -839,39 +848,61 @@ async function renderDroidDecks(acc) {
   document.addEventListener('visibilitychange', droidVisHook);
 }
 
+let droidPending = null;
+async function flushDroid() {
+  const p = droidPending;
+  droidPending = null;
+  if (p) try { await droid.answer(p.c, p.ease, p.ms); } catch (e) { droidPending = p; throw e; }
+}
+addEventListener('hashchange', () => { if (!location.hash.includes('/study/')) flushDroid().catch(() => {}); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushDroid().catch(() => {}); });
+addEventListener('pagehide', () => { flushDroid().catch(() => {}); });
+
 async function renderDroidStudy(acc, did) {
   let busyAns = false;
-  const show = async () => {
+  const backBtn = () => droidPending ? '<button class="reflink" id="ankiBack">↶ Назад</button>' : '';
+  const loadView = async (c) => {
+    const card = await droid.card(c.nid, c.ord);
+    if (!card) return null;
+    let info = { mid: null, fields: [] }, css = '';
+    try { info = await droid.noteInfo(c.nid); css = await droid.modelCss(info.mid); } catch {}
+    return { c, card, css, info, qs: sounds(await withMedia(acc, card.question)), as: sounds(await withMedia(acc, card.answer)) };
+  };
+  const show = async (back = null) => {
     const here = location.hash;
-    let c, card, deck;
+    let v = back, deck;
     try {
-      const all = await droid.decks();
-      deck = all.find((d) => d.id === String(did));
-      c = await droid.next(did);
-      card = c && await droid.card(c.nid, c.ord);
+      deck = (await droid.decks()).find((d) => d.id === String(did));
+      if (!v) {
+        const skip = droidPending?.c;
+        const list = await droid.queue(did, skip ? 2 : 1);
+        const c = list.find((x) => !skip || x.nid !== skip.nid || x.ord !== skip.ord);
+        v = c ? await loadView(c) : null;
+      }
     } catch (e) {
       ui.view.innerHTML = `<p class="warn">${esc(e.message)}</p><a class="wide btnlink2" href="#/anki/${acc.id}">К колодам</a>`;
       return;
     }
     if (location.hash !== here) return;
     if (deck) ui.title(deck.name.split('::').pop());
-    if (!card) {
-      ui.view.innerHTML = `<div class="card"><div class="mid">🎉</div><p>На сегодня в этой колоде всё.</p></div><a class="wide btnlink2" href="#/anki/${acc.id}">К колодам</a>`;
+    const goBack = () => { if (droidPending) { const p = droidPending; droidPending = null; show(p.view); } };
+    if (!v) {
+      ui.view.innerHTML = `<div class="card"><div class="mid">🎉</div><p>На сегодня в этой колоде всё.</p></div>
+        ${droidPending ? '<button class="wide ghost2" id="ankiBack">↶ Назад к последней карточке</button>' : ''}
+        <a class="wide btnlink2" href="#/anki/${acc.id}">К колодам</a>`;
+      ui.view.querySelector('#ankiBack')?.addEventListener('click', goBack);
       return;
     }
-    const qs = sounds(await withMedia(acc, card.question)), as = sounds(await withMedia(acc, card.answer));
+    const { c, card, css, info, qs, as } = v;
     const started = Date.now();
-    ui.view.innerHTML = `<div class="score">${deck ? `<span class="new">${deck.new}</span> · <span class="lrn">${deck.learn}</span> · <span class="rev">${deck.review}</span>` : ''}<button class="reflink" id="bury" style="margin-left:auto">⏭ Отложить</button></div>
+    ui.view.innerHTML = `<div class="score">${deck ? `<span class="new">${deck.new}</span> · <span class="lrn">${deck.learn}</span> · <span class="rev">${deck.review}</span>` : ''}<span style="margin-left:auto;display:flex;gap:6px">${backBtn()}<button class="reflink" id="bury">⏭ Отложить</button></span></div>
       <div class="anki-card" id="face"></div>
       <div id="snd" class="play"></div>
       <div id="act"><button class="wide" id="showA">Показать ответ</button><p class="hint center swipe-hint">Смахни в любую сторону — ответ</p></div>`;
     const face = ui.view.querySelector('#face');
-    let info = { mid: null, fields: [] }, css = '';
-    try { info = await droid.noteInfo(c.nid); css = await droid.modelCss(info.mid); } catch {}
     face.append(cardFrame(qs.html, css));
     const say = qs.sounds.length || as.sounds.length ? ttsFrom(info.fields) : null;
     const snd = (list, skip, side) => soundBox(acc, ui.view.querySelector('#snd'), list, skip, `#/anki/${acc.id}/settings`, say, side);
-    snd(qs.sounds, [], 'front');
     const act = async (fn) => {
       if (busyAns) return;
       busyAns = true;
@@ -879,18 +910,28 @@ async function renderDroidStudy(acc, did) {
       busyAns = false;
       show();
     };
-    ui.view.querySelector('#bury').onclick = () => act(() => droid.bury(c));
+    const answer = (ease) => act(async () => { await flushDroid(); droidPending = { c, ease, ms: Date.now() - started, view: v }; });
+    ui.view.querySelector('#bury').onclick = () => act(async () => { await flushDroid(); await droid.bury(c); });
+    ui.view.querySelector('#ankiBack')?.addEventListener('click', goBack);
     const reveal = () => {
       face.replaceChildren(cardFrame(as.html, css));
       snd(as.sounds, frontSounds(card.answer), 'back');
       const good = c.buttons === 4 ? 3 : 2;
-      keys = grade(face, ui.view.querySelector('#act'), [c.times[0] || '', c.times[good - 1] || ''], () => act(() => droid.answer(c, 1, Date.now() - started)), () => act(() => droid.answer(c, good, Date.now() - started)));
+      keys = grade(face, ui.view.querySelector('#act'), [c.times[0] || '', c.times[good - 1] || ''], () => answer(1), () => answer(good));
     };
     let keys = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); reveal(); } };
-    ui.view.querySelector('#showA').onclick = reveal;
-    face.onclick = () => { if (!face.dataset.revealed) reveal(); };
-    swipeable(face, reveal, reveal, false);
-    document.onkeydown = (e) => { if (location.hash.includes('/study/') && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) keys(e); };
+    if (back) reveal();
+    else {
+      snd(qs.sounds, [], 'front');
+      ui.view.querySelector('#showA').onclick = reveal;
+      face.onclick = () => { if (!face.dataset.revealed) reveal(); };
+      swipeable(face, reveal, reveal, false);
+    }
+    document.onkeydown = (e) => {
+      if (!location.hash.includes('/study/') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      if (e.key === 'Backspace' || e.key === 'z') { e.preventDefault(); goBack(); return; }
+      keys(e);
+    };
   };
   ui.view.innerHTML = '<p class="hint center">Беру карточку из AnkiDroid…</p>';
   show();
