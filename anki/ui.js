@@ -277,6 +277,63 @@ async function fullSync(acc, reason, dir) {
 const CARD_BASE = `html,body{margin:0;padding:0;background:transparent}body{padding:18px 14px;font:20px/1.45 system-ui,-apple-system,Roboto,sans-serif;text-align:center;overflow-wrap:anywhere}img{max-width:100%;height:auto}.cloze{font-weight:700;color:#1f5fa8}hr#answer,hr{border:0;border-top:1px solid #8884;margin:14px 0}details.hint summary{cursor:pointer;color:#888}`;
 const CARD_DARK = `html,body,.card{background:transparent!important;color:#e8ebef!important}.cloze{color:#6ea8ec!important}a{color:#6ea8ec}`;
 
+function grade(face, box, times, again, good) {
+  face.dataset.revealed = '1';
+  box.innerHTML = `<div class="anki-ans"><button class="a1" data-g="0"><small>${esc(times[0])}</small>← Снова</button><button class="a3" data-g="1"><small>${esc(times[1])}</small>Хорошо →</button></div>
+    <p class="hint center swipe-hint">Смахни карточку: вправо — хорошо, влево — снова</p>`;
+  let done = false;
+  const fire = (ok) => { if (done) return; done = true; (ok ? good : again)(); };
+  box.querySelectorAll('button').forEach((b) => b.onclick = () => fire(b.dataset.g === '1'));
+  swipeable(face, () => fire(false), () => fire(true));
+  return (e) => {
+    if (e.key === 'ArrowLeft' || e.key === '1') fire(false);
+    else if (e.key === 'ArrowRight' || e.key === '2' || e.key === '3' || e.key === ' ' || e.key === 'Enter') { e.preventDefault(); fire(true); }
+  };
+}
+
+function swipeable(el, onLeft, onRight) {
+  let id = null, x0 = 0, y0 = 0, dx = 0, mode = null;
+  const reset = () => {
+    el.style.transition = 'transform .15s ease-out';
+    el.style.transform = '';
+    el.style.setProperty('--sw', 0);
+    el.removeAttribute('data-dir');
+    setTimeout(() => { el.style.transition = ''; }, 160);
+  };
+  el.onpointerdown = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    id = e.pointerId; x0 = e.clientX; y0 = e.clientY; dx = 0; mode = null;
+  };
+  el.onpointermove = (e) => {
+    if (e.pointerId !== id) return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if (mode === null) {
+      if (Math.abs(mx) > 12 && Math.abs(mx) > Math.abs(my) * 1.2) { mode = 'x'; try { el.setPointerCapture(id); } catch {} }
+      else if (Math.abs(my) > 12) mode = 'y';
+    }
+    if (mode !== 'x') return;
+    dx = mx;
+    const w = el.offsetWidth || 300;
+    el.style.transform = `translateX(${dx}px) rotate(${dx / w * 8}deg)`;
+    el.dataset.dir = dx > 0 ? 'good' : 'again';
+    el.style.setProperty('--sw', Math.min(1, Math.abs(dx) / Math.min(120, w * 0.3)));
+  };
+  const end = (e) => {
+    if (e.pointerId !== id) return;
+    id = null;
+    const w = el.offsetWidth || 300;
+    if (mode === 'x' && Math.abs(dx) > Math.min(120, w * 0.3)) {
+      el.onclick = null;
+      el.style.transition = 'transform .17s ease-in';
+      el.style.transform = `translateX(${Math.sign(dx) * w * 1.4}px) rotate(${Math.sign(dx) * 12}deg)`;
+      setTimeout(() => (dx > 0 ? onRight : onLeft)(), 150);
+    } else if (mode === 'x') reset();
+    mode = null;
+  };
+  el.onpointerup = end;
+  el.onpointercancel = (e) => { if (e.pointerId === id) { id = null; mode = null; reset(); } };
+}
+
 function sounds(html) {
   const list = [];
   const out = html.replace(/\[sound:([^\]]+)\]/g, (_, f) => { list.push(f); return ''; });
@@ -327,9 +384,7 @@ async function renderStudy(acc, did) {
       face.replaceChildren(cardFrame(as.html, r.css));
       soundButtons(as.sounds, qs.sounds, say);
       const iv = previewIntervals(card, col.ctxFor(card), col.useFsrs);
-      ui.view.querySelector('#act').innerHTML = `<div class="anki-ans">${['Снова', 'Трудно', 'Хорошо', 'Легко'].map((l, i) => `<button data-r="${i + 1}" class="a${i + 1}"><small>${iv[i]}</small>${l}</button>`).join('')}</div>`;
-      ui.view.querySelectorAll(".anki-ans button").forEach((b) => b.onclick = () => answer(+b.dataset.r));
-      keys = (e) => { if (/^[1-4]$/.test(e.key)) answer(+e.key); };
+      keys = grade(face, ui.view.querySelector('#act'), [iv[0], iv[2]], () => answer(1), () => answer(3));
     };
     const answer = (rating) => {
       if (Date.now() - last < 300) return;
@@ -339,6 +394,7 @@ async function renderStudy(acc, did) {
     };
     let keys = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); reveal(); } };
     ui.view.querySelector('#showA').onclick = reveal;
+    face.onclick = () => { if (!face.dataset.revealed) reveal(); };
     document.onkeydown = (e) => { if (location.hash.includes('/study/') && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) keys(e); };
   };
   const soundButtons = (list, skip, say) => soundBox(acc, ui.view.querySelector('#snd'), list, skip, null, say);
@@ -730,14 +786,12 @@ async function renderDroidStudy(acc, did) {
     const reveal = () => {
       face.replaceChildren(cardFrame(as.html, ''));
       snd(as.sounds, qs.sounds);
-      const labels = c.buttons === 2 ? ['Снова', 'Хорошо'] : c.buttons === 3 ? ['Снова', 'Хорошо', 'Легко'] : ['Снова', 'Трудно', 'Хорошо', 'Легко'];
-      const cls = c.buttons === 2 ? ['a1', 'a3'] : c.buttons === 3 ? ['a1', 'a3', 'a4'] : ['a1', 'a2', 'a3', 'a4'];
-      ui.view.querySelector('#act').innerHTML = `<div class="anki-ans">${labels.map((l, i) => `<button data-r="${i + 1}" class="${cls[i]}"><small>${esc(c.times[i] || '')}</small>${l}</button>`).join('')}</div>`;
-      ui.view.querySelectorAll('.anki-ans button').forEach((b) => b.onclick = () => act(() => droid.answer(c, +b.dataset.r, Date.now() - started)));
-      keys = (e) => { if (/^[1-4]$/.test(e.key) && +e.key <= c.buttons) act(() => droid.answer(c, +e.key, Date.now() - started)); };
+      const good = c.buttons === 4 ? 3 : 2;
+      keys = grade(face, ui.view.querySelector('#act'), [c.times[0] || '', c.times[good - 1] || ''], () => act(() => droid.answer(c, 1, Date.now() - started)), () => act(() => droid.answer(c, good, Date.now() - started)));
     };
     let keys = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); reveal(); } };
     ui.view.querySelector('#showA').onclick = reveal;
+    face.onclick = () => { if (!face.dataset.revealed) reveal(); };
     document.onkeydown = (e) => { if (location.hash.includes('/study/') && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) keys(e); };
   };
   ui.view.innerHTML = '<p class="hint center">Беру карточку из AnkiDroid…</p>';

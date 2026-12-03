@@ -318,9 +318,15 @@ table.typ td small { font-size: 11px; color: var(--muted); }
 .deck .n { width: 42px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 .deck.head .n { font-weight: 500; }
 .btnlink2 { display: block; text-align: center; text-decoration: none; box-sizing: border-box; }
-.anki-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; margin-bottom: 10px; }
-.anki-frame { display: block; width: 100%; height: 160px; border: 0; }
-.anki-ans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.anki-card { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; margin-bottom: 10px; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: pointer; --sw: 0; }
+.anki-card::after { position: absolute; top: 10px; pointer-events: none; opacity: var(--sw); padding: 4px 10px; border-radius: 10px; border: 2px solid currentColor; background: var(--surface); font: 700 16px system-ui, sans-serif; }
+.anki-card[data-dir="good"] { border-color: var(--ok); box-shadow: 0 0 0 calc(var(--sw) * 3px) var(--ok); }
+.anki-card[data-dir="again"] { border-color: var(--bad); box-shadow: 0 0 0 calc(var(--sw) * 3px) var(--bad); }
+.anki-card[data-dir="good"]::after { content: 'Хорошо'; color: var(--ok); left: 10px; }
+.anki-card[data-dir="again"]::after { content: 'Снова'; color: var(--bad); right: 10px; }
+.anki-frame { display: block; width: 100%; height: 160px; border: 0; pointer-events: none; }
+.anki-ans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.swipe-hint { margin-top: 8px; font-size: 13px; }
 .anki-ans button { padding: 10px 2px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .anki-ans button small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
 .anki-ans .a1 { border-color: var(--bad); } .anki-ans .a3 { border-color: var(--ok); } .anki-ans .a4 { border-color: var(--accent); }
