@@ -298,7 +298,7 @@ function swipeLevel() {
   return v >= 1 && v <= 10 ? v : 7;
 }
 function swipeThreshold() {
-  return Math.round(120 * Math.pow(0.8, swipeLevel() - 1));
+  return Math.round(84 * Math.pow(0.8, swipeLevel() - 1));
 }
 
 let swipeOff = null;
