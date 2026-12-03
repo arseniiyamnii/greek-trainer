@@ -320,11 +320,12 @@ async function renderStudy(acc, did) {
       <div id="act"><button class="wide" id="showA">Показать ответ</button></div>`;
     const face = ui.view.querySelector('#face');
     face.append(cardFrame(qs.html, r.css));
-    soundButtons(qs.sounds);
+    const say = qs.sounds.length || as.sounds.length ? ttsFrom(col.val('select flds from notes where id=?', [card.nid]).split('\x1f')) : null;
+    soundButtons(qs.sounds, [], say);
     ui.view.querySelector('#undo')?.addEventListener('click', () => { col.undo(undo); undo = null; show(); });
     const reveal = () => {
       face.replaceChildren(cardFrame(as.html, r.css));
-      soundButtons(as.sounds, qs.sounds);
+      soundButtons(as.sounds, qs.sounds, say);
       const iv = previewIntervals(card, col.ctxFor(card), col.useFsrs);
       ui.view.querySelector('#act').innerHTML = `<div class="anki-ans">${['Снова', 'Трудно', 'Хорошо', 'Легко'].map((l, i) => `<button data-r="${i + 1}" class="a${i + 1}"><small>${iv[i]}</small>${l}</button>`).join('')}</div>`;
       ui.view.querySelectorAll(".anki-ans button").forEach((b) => b.onclick = () => answer(+b.dataset.r));
@@ -340,7 +341,7 @@ async function renderStudy(acc, did) {
     ui.view.querySelector('#showA').onclick = reveal;
     document.onkeydown = (e) => { if (location.hash.includes('/study/') && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) keys(e); };
   };
-  const soundButtons = (list, skip = []) => soundBox(acc, ui.view.querySelector('#snd'), list, skip);
+  const soundButtons = (list, skip, say) => soundBox(acc, ui.view.querySelector('#snd'), list, skip, null, say);
   show();
 }
 
@@ -425,28 +426,70 @@ async function renderSettings(acc) {
   };
 }
 
+const SCRIPTS = [[/[\u0370-\u03ff\u1f00-\u1fff]/, 'el-GR'], [/[\u3040-\u30ff\u4e00-\u9fff]/, 'ja-JP'], [/[\uac00-\ud7af]/, 'ko-KR']];
+function ttsFrom(fields) {
+  for (const f of fields) {
+    if (/\[sound:/.test(f)) continue;
+    const text = f.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&[a-z]+;/gi, '').replace(/\s+/g, ' ').trim();
+    if (!text || text.length > 300) continue;
+    const hit = SCRIPTS.find(([re]) => re.test(text));
+    if (hit) return { text, lang: hit[1] };
+  }
+  return null;
+}
+
 let player = null;
-function stopSound() { if (player) { player.pause(); player = null; } }
-async function soundBox(acc, box, list, skip = [], fixHref = null) {
+let playToken = 0;
+function stopSound() {
+  playToken++;
+  if (player) { player.pause(); player = null; }
+  try { if (window.speechSynthesis?.speaking) speechSynthesis.cancel(); } catch {}
+}
+function speak(say, done) {
+  if (!say || !window.speechSynthesis) return done?.();
+  const u = new SpeechSynthesisUtterance(say.text);
+  u.lang = say.lang;
+  const vs = speechSynthesis.getVoices().filter((v) => v.lang.replace('_', '-').toLowerCase().startsWith(say.lang.slice(0, 2).toLowerCase()));
+  let pref = null;
+  try { pref = JSON.parse(localStorage.getItem('gt.settings'))?.voice; } catch {}
+  const v = vs.find((x) => x.voiceURI === pref) || vs[0];
+  if (v) u.voice = v;
+  u.onend = () => done?.();
+  u.onerror = () => done?.();
+  speechSynthesis.speak(u);
+}
+async function soundBox(acc, box, list, skip = [], fixHref = null, say = null) {
   stopSound();
+  const token = playToken;
   box.innerHTML = '';
   const urls = await Promise.all(list.map((f) => mediaUrl(acc, f)));
+  if (token !== playToken) return;
   let missing = 0;
+  const play = (i) => {
+    stopSound();
+    if (urls[i]) { player = new Audio(urls[i]); player.play().catch(() => {}); } else speak(say);
+  };
   list.forEach((f, i) => {
     const b = document.createElement('button');
-    b.textContent = '🔊';
-    if (urls[i]) b.onclick = () => { stopSound(); player = new Audio(urls[i]); player.play().catch(() => {}); };
-    else { b.disabled = true; missing++; }
+    b.textContent = urls[i] ? '🔊' : '🗣';
+    b.title = urls[i] ? f : 'Файла нет — читает синтез речи';
+    if (!urls[i]) { missing++; if (!say) b.disabled = true; }
+    b.onclick = () => play(i);
     box.append(b);
   });
-  if (missing && fixHref) box.insertAdjacentHTML('beforeend', `<a class="hint" href="${fixHref}">нет звука — загрузить медиа</a>`);
-  const auto = urls.filter((u, i) => u && !skip.includes(list[i]));
-  const playAt = (i) => {
-    if (i >= auto.length) return;
-    const a = new Audio(auto[i]);
-    player = a;
-    a.onended = () => { if (player === a) playAt(i + 1); };
-    a.play().catch(() => {});
+  if (missing && fixHref) box.insertAdjacentHTML('beforeend', `<a class="hint" href="${fixHref}">${say ? 'синтез речи вместо записи' : 'нет звука'} — загрузить медиа</a>`);
+  const auto = list.map((f, i) => i).filter((i) => !skip.includes(list[i]) && (urls[i] || say));
+  let spoke = false;
+  const playAt = (k) => {
+    if (k >= auto.length || token !== playToken) return;
+    const i = auto[k];
+    if (urls[i]) {
+      const a = new Audio(urls[i]);
+      player = a;
+      a.onended = () => { if (player === a) playAt(k + 1); };
+      a.play().catch(() => {});
+    } else if (!spoke) { spoke = true; speak(say, () => { if (token === playToken) playAt(k + 1); }); }
+    else playAt(k + 1);
   };
   playAt(0);
 }
@@ -672,7 +715,9 @@ async function renderDroidStudy(acc, did) {
       <div id="act"><button class="wide" id="showA">Показать ответ</button></div>`;
     const face = ui.view.querySelector('#face');
     face.append(cardFrame(qs.html, ''));
-    const snd = (list, skip = []) => soundBox(acc, ui.view.querySelector('#snd'), list, skip, `#/anki/${acc.id}/settings`);
+    let say = null;
+    if (qs.sounds.length || as.sounds.length) try { say = ttsFrom(await droid.noteFields(c.nid)); } catch {}
+    const snd = (list, skip = []) => soundBox(acc, ui.view.querySelector('#snd'), list, skip, `#/anki/${acc.id}/settings`, say);
     snd(qs.sounds);
     const act = async (fn) => {
       if (busyAns) return;

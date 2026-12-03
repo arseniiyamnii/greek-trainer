@@ -58,3 +58,8 @@ export const bury = (c) => upd({ note_id: c.nid, ord: c.ord, buried: '1' });
 
 export const openApp = () => plugin().launch({ package: PKG });
 export const sync = () => plugin().launch({ package: PKG, action: `${PKG}.DO_SYNC` });
+
+export async function noteFields(nid) {
+  const rows = await q(`notes/${nid}`, { projection: ['flds'] });
+  return rows[0] ? rows[0].flds.split('\x1f') : [];
+}
