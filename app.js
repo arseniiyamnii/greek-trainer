@@ -32,7 +32,7 @@ function save(key, val) {
   try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
 }
 
-const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true, toastSec: 5, cheerEvery: 5, cheerGap: 60 }, load('gt.settings', {}));
+const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true, toastSec: 5, cheerEvery: 5, cheerGap: 60, ringShrink: 5, ringGrow: 3 }, load('gt.settings', {}));
 const stats = load('gt.stats', {});
 const items = load('gt.items', {});
 const modeOpts = load('gt.opts', {});
@@ -812,7 +812,7 @@ function renderMode(mode) {
   title.textContent = mode.title;
   const restored = parked && parked.mode === mode && parked.q && !parked.done ? parked : null;
   parked = null;
-  session = restored || { mode, opts: optsFor(mode), ok: 0, total: 0, count: 0, ring: newRing(), slot: 0, seen: {}, q: null, done: false, answered: false };
+  session = restored || { mode, opts: optsFor(mode), ok: 0, total: 0, count: 0, ring: newRing(), ringSize: RING_SIZE, wrongRun: 0, rightRun: 0, slot: 0, seen: {}, q: null, done: false, answered: false };
   view.innerHTML = `
     <div class="opts">${(mode.options || []).map(op => `
       <div class="seg" data-key="${op.key}" ${op.multi ? 'data-multi="1"' : ''}>${op.values.map(([v, l]) => `<button data-v="${v}">${l}</button>`).join('')}</div>`).join('')}
@@ -895,7 +895,7 @@ function markAlsoWrong(key) {
   sc[key] = 0;
   save('gt.items', items);
   if (!s.exam && s.mode.keyed && !s.ring.some(x => x && x.key === key)) {
-    const free = s.ring.findIndex((x, i) => !x && i !== s.slot);
+    const free = s.ring.findIndex((x, i) => !x && i !== s.slot && i < ringSize(s));
     if (free >= 0) {
       try { s.ring[free] = { key, q: s.mode.gen(s.opts, key), hits: 0 }; } catch {}
     }
@@ -982,7 +982,7 @@ function updateScore() {
     $('#progress').textContent = progressText(s.mode, s.opts);
     return;
   }
-  $('#rep').innerHTML = [s.q?.repeat ? '↻ повтор' : '', s.cheated && !s.done ? '<span class="peek">👀 подсмотрено</span>' : ''].filter(Boolean).join(' ');
+  $('#rep').innerHTML = [s.q?.repeat ? '↻ повтор' : '', ringSize(s) < RING_SIZE ? `<span class="ringsz" title="Круг повторения сужен: ошибки возвращаются чаще">⭕ ${ringSize(s)}</span>` : '', s.cheated && !s.done ? '<span class="peek">👀 подсмотрено</span>' : ''].filter(Boolean).join(' ');
   $('#progress').textContent = `${progressText(s.mode, s.opts)}${s.total ? ` · ✓ ${s.ok}/${s.total}` : ''}`;
 }
 
@@ -1018,8 +1018,35 @@ function celebrate(force) {
 }
 
 const RING_SIZE = 5;
+const RING_MIN = 3;
 const RING_HITS = 3;
 const newRing = () => Array(RING_SIZE).fill(null);
+const ringSize = s => Math.max(RING_MIN, Math.min(RING_SIZE, s.ringSize || RING_SIZE));
+
+const ringText = (n, one, many) => (n ? `после ${n} ${n % 10 === 1 && n % 100 !== 11 ? one : many} подряд` : 'никогда');
+
+function resizeRing(s, size) {
+  const kept = s.ring.map((r, i) => [r, i]).filter(([r]) => r).sort((a, b) => a[0].hits - b[0].hits || a[1] - b[1]).slice(0, size);
+  const ring = newRing();
+  const nextSlot = s.count % size;
+  kept.forEach(([r], i) => { ring[(nextSlot + 1 + i) % size] = r; });
+  s.ring = ring;
+  s.ringSize = size;
+}
+
+function balanceRing(s, ok) {
+  if (s.exam) return;
+  const c = cfg();
+  if (ok) {
+    s.wrongRun = 0;
+    s.rightRun = (s.rightRun || 0) + 1;
+    if (c.ringGrow > 0 && s.rightRun >= c.ringGrow && ringSize(s) < RING_SIZE) { s.rightRun = 0; resizeRing(s, ringSize(s) + 1); }
+  } else {
+    s.rightRun = 0;
+    s.wrongRun = (s.wrongRun || 0) + 1;
+    if (c.ringShrink > 0 && s.wrongRun >= c.ringShrink && ringSize(s) > RING_MIN) { s.wrongRun = 0; resizeRing(s, ringSize(s) - 1); }
+  }
+}
 
 function pickFresh(s) {
   const busy = new Set(s.ring.filter(Boolean).map(r => r.key));
@@ -1045,7 +1072,7 @@ function nextQuestion() {
   s.cheated = false;
   const ch = $('#cheat');
   if (ch) ch.open = false;
-  s.slot = (s.count - 1) % RING_SIZE;
+  s.slot = (s.count - 1) % ringSize(s);
   const r = s.exam ? null : s.ring[s.slot];
   if (s.exam) {
     if (s.exam.i >= s.exam.queue.length) return renderExamResult();
@@ -1165,6 +1192,7 @@ function grade(ok, given, feedback = true) {
   } else if (!ok) {
     s.ring[s.slot] = { key: q.key, q, hits: 0 };
   }
+  balanceRing(s, ok);
   const st = (stats[s.mode.id] ||= { ok: 0, total: 0 });
   st.total++;
   if (ok) st.ok++;
@@ -1398,6 +1426,13 @@ function renderSettings(modeId) {
       <label class="row"><input type="checkbox" id="waitSpeech" ${c.waitSpeech ? 'checked' : ''}> Не переключать, пока идёт озвучка${mark('waitSpeech')}</label>
       <label class="row"><input type="checkbox" id="varyRepeat" ${c.varyRepeat ? 'checked' : ''}> Новый пример при повторе ошибки${mark('varyRepeat')}</label>
       <p class="hint">Ошибка встаёт в круг из ${RING_SIZE} заданий и повторяется каждые ${RING_SIZE} вопросов, пока не ответишь правильно ${RING_HITS} раза подряд. Если галочка снята — повторяется та же фраза; если стоит — то же слово в другом примере (где примеры есть).</p>
+      <label>Сужать круг: <b id="ringShrinkV">${ringText(c.ringShrink, 'ошибки', 'ошибок')}</b>${mark('ringShrink')}
+        <input type="range" id="ringShrink" min="0" max="20" step="1" value="${c.ringShrink}">
+      </label>
+      <label>Расширять круг: <b id="ringGrowV">${ringText(c.ringGrow, 'правильного', 'правильных')}</b>${mark('ringGrow')}
+        <input type="range" id="ringGrow" min="0" max="10" step="1" value="${c.ringGrow}">
+      </label>
+      <p class="hint">Если долго не получается, круг сужается на одно задание — с ${RING_SIZE} до ${RING_MIN}: трудные слова возвращаются чаще, а лишние уходят. Серия правильных снова расширяет его до ${RING_SIZE}. «Не знаю» и подсмотренный ответ считаются ошибкой. 0 — не менять размер.</p>
       <label class="row"><input type="checkbox" id="cheer" ${c.cheer ? 'checked' : ''}> Подбадривать${mark('cheer')}</label>
       <label>Табличка примерно каждые <b id="cheerEveryV">${c.cheerEvery}</b> ответов${mark('cheerEvery')}
         <input type="range" id="cheerEvery" min="2" max="30" step="1" value="${c.cheerEvery}">
@@ -1446,6 +1481,8 @@ function renderSettings(modeId) {
   $('#waitSpeech').onchange = e => set('waitSpeech', e.target.checked);
   $('#varyRepeat').onchange = e => set('varyRepeat', e.target.checked);
   $('#cheer').onchange = e => set('cheer', e.target.checked);
+  $('#ringShrink').oninput = e => { set('ringShrink', +e.target.value); $('#ringShrinkV').textContent = ringText(+e.target.value, 'ошибки', 'ошибок'); };
+  $('#ringGrow').oninput = e => { set('ringGrow', +e.target.value); $('#ringGrowV').textContent = ringText(+e.target.value, 'правильного', 'правильных'); };
   $('#cheerEvery').oninput = e => { set('cheerEvery', +e.target.value); $('#cheerEveryV').textContent = e.target.value; cheerState.next = 0; };
   $('#cheerGap').oninput = e => { set('cheerGap', +e.target.value); $('#cheerGapV').textContent = fmtGap(+e.target.value); };
   $('#toastSec').oninput = e => { set('toastSec', +e.target.value); $('#toastV').textContent = `${e.target.value} с`; };
