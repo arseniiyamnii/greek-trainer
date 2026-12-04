@@ -133,7 +133,7 @@ export function cheerRules(state, { ok, unknown = false, reached = false, cfg = 
     state.since = 0;
     state.next = cheerNext(cfg);
     onReached?.();
-  } else if (ok && state.run % 5 === 0) {
+  } else if (ok && (cfg.streakAt ? cfg.streakAt(state.run) : state.run % 5 === 0)) {
     state.since = 0;
     state.next = cheerNext(cfg);
     state.at = Date.now();

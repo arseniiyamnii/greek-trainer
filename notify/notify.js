@@ -1,0 +1,85 @@
+import { canNotify, notifier } from '../native.js';
+import { pickMsg } from '../cheer/cheer.js';
+
+const PACK_URL = new URL('./pack.json', import.meta.url).href;
+const PACK_KEY = 'gt.notify.pack';
+const BASE_ID = 7000;
+const DAYS_AHEAD = 3;
+
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+
+let pack = load(PACK_KEY, null);
+async function refreshPack() {
+  try {
+    const r = await fetch(PACK_URL, { cache: 'no-cache' });
+    if (r.ok) { pack = await r.json(); save(PACK_KEY, pack); }
+  } catch {}
+  return pack;
+}
+
+export function notifyPrefs() {
+  const s = load('gt.settings', {});
+  return { on: s.notify !== false, times: parseTimes(s.notifyTimes ?? '19:00, 21:30'), raw: s.notifyTimes ?? '19:00, 21:30', offer: s.notifyOffer !== false };
+}
+export function parseTimes(str) {
+  return [...String(str).matchAll(/(\d{1,2})[:.](\d{2})/g)]
+    .map(([, h, m]) => [+h, +m])
+    .filter(([h, m]) => h < 24 && m < 60)
+    .sort((a, b) => a[0] * 60 + a[1] - (b[0] * 60 + b[1]))
+    .slice(0, 6);
+}
+
+export async function notifyPermission(ask = false) {
+  if (!canNotify()) return 'unavailable';
+  const n = notifier();
+  try {
+    let p = (await n.checkPermissions()).display;
+    if (p !== 'granted' && ask) p = (await n.requestPermissions()).display;
+    return p;
+  } catch { return 'denied'; }
+}
+
+let busy = Promise.resolve();
+export function reschedule(status) {
+  busy = busy.then(() => run(status)).catch(() => {});
+  return busy;
+}
+
+async function run({ done }) {
+  if (!canNotify()) return;
+  const n = notifier();
+  const pending = (await n.getPending().catch(() => ({ notifications: [] }))).notifications || [];
+  const ours = pending.filter((x) => x.id >= BASE_ID && x.id < BASE_ID + 100).map((x) => ({ id: x.id }));
+  if (ours.length) await n.cancel({ notifications: ours }).catch(() => {});
+  const prefs = notifyPrefs();
+  if (!prefs.on || !prefs.times.length) return;
+  if ((await notifyPermission(false)) !== 'granted') return;
+  const p = pack || (await refreshPack()) || {};
+  const now = Date.now();
+  const list = [];
+  for (let d = 0; d < DAYS_AHEAD; d++) {
+    prefs.times.forEach(([h, m], i) => {
+      const at = new Date();
+      at.setDate(at.getDate() + d);
+      at.setHours(h, m, 0, 0);
+      if (at.getTime() <= now + 30e3) return;
+      const finished = d === 0 && done;
+      if (finished && !prefs.offer) return;
+      const c = finished ? pickMsg('notifyDone', p.done) : pickMsg('notifyTodo', p.todo);
+      if (!c) return;
+      list.push({ id: BASE_ID + d * 10 + i, title: c.title, body: c.body, schedule: { at, allowWhileIdle: true } });
+    });
+  }
+  if (list.length) await n.schedule({ notifications: list });
+}
+
+export async function testNotify() {
+  if ((await notifyPermission(true)) !== 'granted') return false;
+  const p = pack || (await refreshPack()) || {};
+  const c = pickMsg('notifyTodo', p.todo) || { title: 'Проверка', body: 'Уведомления работают' };
+  await notifier().schedule({ notifications: [{ id: BASE_ID + 99, title: c.title, body: c.body, schedule: { at: new Date(Date.now() + 5000), allowWhileIdle: true } }] });
+  return true;
+}
+
+refreshPack();

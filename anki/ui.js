@@ -5,11 +5,47 @@ import { previewIntervals } from './sched.js';
 import { accounts, account, saveAccounts, updateAccount, getCol, putCol, deleteAccountData, getMedia, putMedia, listMedia, clearMedia } from './store.js';
 import { readPackage, writePackage } from './pkg.js';
 import * as droid from './droid.js';
-import { cheerer, celebrateCard, pickCelebrate } from '../cheer/cheer.js';
+import { cheerer, celebrateCard, pickCelebrate, settings as cheerBase } from '../cheer/cheer.js';
+import { boosted } from '../native.js';
 
+const CHEER_KEY = 'gt.anki.cheerCfg';
+const STEP_SETS = { rare: [10, 25, 50, 100, 150, 200, 300, 400, 500], ten: 'every10', five: 'every5', off: [] };
+function ankiCheerCfg() {
+  let own = {};
+  try { own = JSON.parse(localStorage.getItem(CHEER_KEY)) || {}; } catch {}
+  const c = { ...cheerBase(), cheerEvery: 15, cheerGap: 180, steps: 'rare', ...own };
+  const set = STEP_SETS[c.steps] ?? STEP_SETS.rare;
+  c.streakAt = Array.isArray(set) ? (n) => set.includes(n) || (set.length > 0 && n > set[set.length - 1] && n % 100 === 0) : set === 'every10' ? (n) => n % 10 === 0 : (n) => n % 5 === 0;
+  return c;
+}
 const ankiCheer = cheerer('gt.anki.cheer');
+const cheerAnswer = (ok) => ankiCheer.answer(ok, { cfg: ankiCheerCfg() });
+const progress = () => dispatchEvent(new Event('gt:progress'));
 function deckDone(count, name) {
-  if (count) celebrateCard(pickCelebrate('deckDone'), { num: count, numLabel: count === 1 ? 'карточка за подход' : count < 5 ? 'карточки за подход' : 'карточек за подход', small: name });
+  if (count && ankiCheerCfg().cheer) celebrateCard(pickCelebrate('deckDone'), { num: count, numLabel: count === 1 ? 'карточка за подход' : count < 5 ? 'карточки за подход' : 'карточек за подход', small: name, cfg: ankiCheerCfg() });
+}
+function cheerPrefsHtml() {
+  const c = ankiCheerCfg();
+  return `<h3>Подбадривание в Anki</h3>
+    <label class="row"><input type="checkbox" id="chOn" ${c.cheer ? 'checked' : ''}> Показывать таблички</label>
+    <label>Таблички за серию «Хорошо» подряд
+      <select id="chSteps">${[['rare', '10, 25, 50, 100, 150…'], ['ten', 'каждые 10'], ['five', 'каждые 5'], ['off', 'не показывать']].map(([v, l]) => `<option value="${v}" ${c.steps === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    </label>
+    <label>Обычная похвала — не раньше чем через <b id="chEveryV">${c.cheerEvery}</b> карточек
+      <input type="range" id="chEvery" min="3" max="60" step="1" value="${c.cheerEvery}">
+    </label>
+    <label>и не чаще чем раз в <b id="chGapV">${Math.round(c.cheerGap / 60 * 10) / 10} мин</b>
+      <input type="range" id="chGap" min="0" max="1200" step="30" value="${c.cheerGap}">
+    </label>
+    <p class="hint">Таблички за серии показываются всегда, когда дошёл до отметки. Обычная похвала появляется, только если ни одной таблички не было за последние N карточек и за указанное время. Настройки общие для всех блоков Anki.</p>`;
+}
+function bindCheerPrefs() {
+  const $ = (q) => ui.view.querySelector(q);
+  const set = (k, v) => { let o = {}; try { o = JSON.parse(localStorage.getItem(CHEER_KEY)) || {}; } catch {} o[k] = v; localStorage.setItem(CHEER_KEY, JSON.stringify(o)); };
+  $('#chOn').onchange = (e) => set('cheer', e.target.checked);
+  $('#chSteps').onchange = (e) => set('steps', e.target.value);
+  $('#chEvery').oninput = (e) => { set('cheerEvery', +e.target.value); $('#chEveryV').textContent = e.target.value; ankiCheer.state.next = 0; };
+  $('#chGap').oninput = (e) => { set('cheerGap', +e.target.value); $('#chGapV').textContent = `${Math.round(+e.target.value / 60 * 10) / 10} мин`; };
 }
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -51,7 +87,7 @@ function cacheCounts(id) {
     const roots = col.decks().filter((d) => !d.filtered && !d.name.includes('::'));
     const t = { new: 0, learn: 0, review: 0 };
     for (const d of roots) { const c = col.counts(d.id); t.new += c.new; t.learn += c.learn; t.review += c.review; }
-    updateAccount(id, { counts: t, pending: col.pendingCount() });
+    updateAccount(id, { counts: t, countsAt: Date.now(), pending: col.pendingCount() });
   } catch {}
 }
 document.addEventListener('visibilitychange', () => {
@@ -194,6 +230,7 @@ async function renderDecks(acc) {
       <a class="wide btnlink2" href="#/anki/${acc.id}/add">➕ Добавить карточку</a>
       <p class="hint">${col.useFsrs ? 'Планировщик: FSRS' : 'Планировщик: SM-2'} · карточек: ${col.val('select count() from cards')}</p>`;
     cacheCounts(acc.id);
+    progress();
     return;
   }
   ui.view.innerHTML = `<div class="syncbar"><span id="syncState">${syncStateText(acc, pending)}</span><button id="syncBtn" ${transportOk(acc) ? '' : 'disabled'}>🔄 Синхр.</button></div>
@@ -284,14 +321,14 @@ const CARD_BASE = `html,body{margin:0;padding:0}body{padding:12px 10px 16px;font
 const CARD_DARK = `html,body,.card{background:transparent!important;color:#e8ebef!important}.cloze{color:#6ea8ec!important}a{color:#6ea8ec}`;
 const CARD_DARK_SOFT = `html{background:transparent}body{color:#e8ebef}.cloze{color:#6ea8ec}a{color:#6ea8ec}`;
 
-function grade(face, box, times, again, good) {
+function grade(face, box, times, again, good, tap = replaySound) {
   face.dataset.revealed = '1';
   box.innerHTML = `<div class="anki-ans"><button class="a1" data-g="0"><small>${esc(times[0])}</small>← Снова</button><button class="a3" data-g="1"><small>${esc(times[1])}</small>Хорошо →</button></div>
-    <p class="hint center swipe-hint">Смахни карточку: вправо — хорошо, влево — снова</p>`;
+    <p class="hint center swipe-hint">Смахни карточку: вправо — хорошо, влево — снова · тап — звук ещё раз</p>`;
   let done = false;
   const fire = (ok) => { if (done) return; done = true; (ok ? good : again)(); };
   box.querySelectorAll('button').forEach((b) => b.onclick = () => fire(b.dataset.g === '1'));
-  swipeable(face, () => fire(false), () => fire(true));
+  swipeable(face, () => fire(false), () => fire(true), true, tap);
   return (e) => {
     if (e.key === 'ArrowLeft' || e.key === '1') fire(false);
     else if (e.key === 'ArrowRight' || e.key === '2' || e.key === '3' || e.key === ' ' || e.key === 'Enter') { e.preventDefault(); fire(true); }
@@ -324,7 +361,7 @@ function excludeEdges(el) {
   p.setGestureExclusion({ rects: [{ x: 0, y: top, w: innerWidth, h: 200 }] }).catch(() => {});
 }
 
-function swipeable(el, onLeft, onRight, fly = true) {
+function swipeable(el, onLeft, onRight, fly = true, onTap = null) {
   clearSwipe();
   const root = document.documentElement;
   root.style.touchAction = 'pan-y';
@@ -341,7 +378,7 @@ function swipeable(el, onLeft, onRight, fly = true) {
   const begin = (x, y, target) => {
     if (!el.isConnected) { clearSwipe(); return; }
     if (target?.closest?.('input,textarea,select,a[href]')) { start = null; return; }
-    start = { x, y, t: Date.now() }; dx = dy = 0;
+    start = { x, y, t: Date.now(), tap: !!onTap && !target?.closest?.('button,label,summary,details,.reflink,#snd,header,nav') }; dx = dy = 0;
   };
   const move = (x, y) => {
     if (!start) return;
@@ -357,7 +394,9 @@ function swipeable(el, onLeft, onRight, fly = true) {
     if (!start) return;
     dx = x - start.x; dy = y - start.y;
     const long = Date.now() - start.t > 1500;
+    const tap = start.tap && Date.now() - start.t < 450 && Math.abs(dx) < 10 && Math.abs(dy) < 10;
     start = null;
+    if (tap) { if (el.dataset.dir || el.style.transform) reset(); onTap(); return; }
     const hit = !long && Math.abs(dx) > swipeThreshold() && Math.abs(dx) > Math.abs(dy);
     if (!hit) { if (el.dataset.dir || el.style.transform) reset(); return; }
     const go = dx > 0 ? onRight : onLeft;
@@ -444,7 +483,7 @@ async function renderStudy(acc, did) {
     const c = col.counts(did);
     const card = forceId ? col.one('select * from cards where id=?', [forceId]) : col.nextCard(did, skip);
     if (!card) {
-      if (!partied) { partied = true; deckDone(answered, deck?.name.split('::').pop()); }
+      if (!partied) { partied = true; deckDone(answered, deck?.name.split('::').pop()); cacheCounts(acc.id); progress(); }
       ui.view.innerHTML = `<div class="card"><div class="mid">🎉</div><p>На сегодня в этой колоде всё.</p></div>
         ${undo ? '<button class="wide ghost2" id="undo">↶ Назад к последней карточке</button>' : ''}
         <a class="wide btnlink2" href="#/anki/${acc.id}">К колодам</a>`;
@@ -457,7 +496,7 @@ async function renderStudy(acc, did) {
     ui.view.innerHTML = `<div class="score"><span class="new">${c.new}</span> · <span class="lrn">${c.learn}</span> · <span class="rev">${c.review}</span>${undo ? '<button class="reflink" id="undo" style="margin-left:auto">↶ Назад</button>' : ''}</div>
       <div class="anki-card" id="face"></div>
       <div id="snd" class="play"></div>
-      <div id="act"><button class="wide" id="showA">Показать ответ</button><p class="hint center swipe-hint">Смахни в любую сторону — ответ</p></div>`;
+      <div id="act"><button class="wide" id="showA">Показать ответ</button><p class="hint center swipe-hint">Смахни в любую сторону — ответ · тап — звук ещё раз</p></div>`;
     const face = ui.view.querySelector('#face');
     face.append(cardFrame(qs.html, r.css));
     const say = qs.sounds.length || as.sounds.length ? ttsFrom(col.val('select flds from notes where id=?', [card.nid]).split('\x1f')) : null;
@@ -475,15 +514,15 @@ async function renderStudy(acc, did) {
       undo = col.answer(card, rating, Date.now() - started).undo;
       undoId = card.id;
       if (!forceId) answered++;
-      ankiCheer.answer(rating > 1);
+      cheerAnswer(rating > 1);
+      updateAccount(acc.id, { studiedAt: Date.now() });
       show(card.id);
     };
     let keys = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); reveal(); } };
     if (forceId) reveal();
     else {
       ui.view.querySelector('#showA').onclick = reveal;
-      face.onclick = () => { if (!face.dataset.revealed) reveal(); };
-      swipeable(face, reveal, reveal, false);
+      swipeable(face, reveal, reveal, false, replaySound);
     }
     document.onkeydown = (e) => {
       if (!location.hash.includes('/study/') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
@@ -540,6 +579,7 @@ async function renderSettings(acc) {
     ${col ? `<label class="row"><input type="checkbox" id="sFsrs" ${col.useFsrs ? 'checked' : ''}> Планировщик FSRS (иначе SM-2)</label>` : ''}
     ${audioPrefsHtml(acc)}
     ${swipePrefsHtml()}
+    ${cheerPrefsHtml()}
     <h3>Экспорт</h3>
     <button class="wide ghost2" id="eCol" ${col ? '' : 'disabled'}>📤 Вся коллекция с прогрессом (.colpkg)</button>
     <p class="hint">.colpkg при импорте в AnkiDroid/Anki <b>заменяет</b> там всю коллекцию. .apkg добавляет новые карточки, но прогресс уже существующих карточек Anki при импорте не обновляет.</p>
@@ -557,6 +597,7 @@ async function renderSettings(acc) {
   $('#sName').onchange = (e) => { updateAccount(acc.id, { name: e.target.value.trim() || acc.name }); ui.title('Настройки · ' + (e.target.value.trim() || acc.name)); };
   bindAudioPrefs(acc);
   bindSwipePrefs();
+  bindCheerPrefs();
   $('#sFsrs')?.addEventListener('change', (e) => { col.setConfig('fsrs', e.target.checked); col.touch(); });
   $('#eCol').onclick = () => exportPkg(acc, 'colpkg', msg);
   $('#eApkg').onclick = () => exportPkg(acc, 'apkg', msg);
@@ -627,8 +668,11 @@ function bindAudioPrefs(acc) {
   ui.view.querySelector('#apBack').onchange = (e) => updateAccount(acc.id, { autoBack: e.target.checked });
 }
 
+let replayFn = null;
+function replaySound() { replayFn?.(); }
 async function soundBox(acc, box, list, skip = [], fixHref = null, say = null, side = 'front') {
   stopSound();
+  replayFn = null;
   const token = playToken;
   box.innerHTML = '';
   const urls = await Promise.all(list.map((f) => mediaUrl(acc, f)));
@@ -636,7 +680,7 @@ async function soundBox(acc, box, list, skip = [], fixHref = null, say = null, s
   let missing = 0;
   const play = (i) => {
     stopSound();
-    if (urls[i]) { player = new Audio(urls[i]); player.play().catch(() => {}); } else speak(say);
+    if (urls[i]) { player = boosted(new Audio(urls[i])); player.play().catch(() => {}); } else speak(say);
   };
   list.forEach((f, i) => {
     const b = document.createElement('button');
@@ -649,19 +693,26 @@ async function soundBox(acc, box, list, skip = [], fixHref = null, say = null, s
   if (missing && fixHref) box.insertAdjacentHTML('beforeend', `<a class="hint" href="${fixHref}">${say ? 'синтез речи вместо записи' : 'нет звука'} — загрузить медиа</a>`);
   const frontPlayed = side === 'back' && autoplayOn(acc, 'front');
   const auto = list.map((f, i) => i).filter((i) => !(frontPlayed && skip.includes(list[i])) && (urls[i] || say));
-  let spoke = false;
-  const playAt = (k) => {
-    if (k >= auto.length || token !== playToken) return;
-    const i = auto[k];
-    if (urls[i]) {
-      const a = new Audio(urls[i]);
-      player = a;
-      a.onended = () => { if (player === a) playAt(k + 1); };
-      a.play().catch(() => {});
-    } else if (!spoke) { spoke = true; speak(say, () => { if (token === playToken) playAt(k + 1); }); }
-    else playAt(k + 1);
+  const runSeq = (seq, tk) => {
+    let spoke = false;
+    const playAt = (k) => {
+      if (k >= seq.length || tk !== playToken) return;
+      const i = seq[k];
+      if (urls[i]) {
+        const a = boosted(new Audio(urls[i]));
+        player = a;
+        a.onended = () => { if (player === a) playAt(k + 1); };
+        a.play().catch(() => {});
+      } else if (!spoke) { spoke = true; speak(say, () => { if (tk === playToken) playAt(k + 1); }); }
+      else playAt(k + 1);
+    };
+    playAt(0);
   };
-  if (autoplayOn(acc, side)) playAt(0);
+  const playable = list.map((f, i) => i).filter((i) => urls[i] || say);
+  const own = playable.filter((i) => !(side === 'back' && skip.includes(list[i])));
+  replayFn = () => { stopSound(); runSeq(own.length ? own : playable, playToken); };
+  if (!playable.length && say) replayFn = () => { stopSound(); speak(say); };
+  if (autoplayOn(acc, side)) runSeq(auto, token);
 }
 
 const mediaUrls = new Map();
@@ -826,6 +877,16 @@ async function renderNewDroid() {
 }
 
 let droidVisHook = null;
+async function droidCounts(acc) {
+  try {
+    const list = droidRoots(await droid.decks(), acc).filter((d) => !d.dyn);
+    const top = Math.min(...list.map((d) => d.name.split('::').length));
+    const t = { new: 0, learn: 0, review: 0 };
+    for (const d of list.filter((d) => d.name.split('::').length === top)) { t.new += d.new; t.learn += d.learn; t.review += d.review; }
+    updateAccount(acc.id, { counts: t, countsAt: Date.now() });
+  } catch {}
+}
+
 async function renderDroidDecks(acc) {
   const here = location.hash;
   if (!ui.view.querySelector('.decks')) ui.view.innerHTML = '<p class="hint center">Читаю AnkiDroid…</p>';
@@ -844,7 +905,8 @@ async function renderDroidDecks(acc) {
   }).join('');
   const t = { new: 0, learn: 0, review: 0 };
   for (const d of list.filter((d) => d.name.split('::').length === top)) { t.new += d.new; t.learn += d.learn; t.review += d.review; }
-  updateAccount(acc.id, { counts: t });
+  updateAccount(acc.id, { counts: t, countsAt: Date.now() });
+  progress();
   ui.view.innerHTML = `<div class="syncbar"><span>📱 AnkiDroid</span><button id="syncBtn">🔄 Синхр.</button></div>
     <p class="hint" id="syncMsg"></p>
     <div class="decks"><div class="deck head"><span>Колода</span><b class="n new">Нов</b><b class="n lrn">Изуч</b><b class="n rev">Повт</b></div>${rows || '<p class="hint">Колод нет</p>'}</div>
@@ -896,7 +958,7 @@ async function renderDroidStudy(acc, did) {
     if (deck) ui.title(deck.name.split('::').pop());
     const goBack = () => { if (droidPending) { const p = droidPending; droidPending = null; show(p.view); } };
     if (!v) {
-      if (!partied) { partied = true; deckDone(answered, deck?.name.split('::').pop()); }
+      if (!partied) { partied = true; deckDone(answered, deck?.name.split('::').pop()); droidCounts(acc).then(progress); }
       ui.view.innerHTML = `<div class="card"><div class="mid">🎉</div><p>На сегодня в этой колоде всё.</p></div>
         ${droidPending ? '<button class="wide ghost2" id="ankiBack">↶ Назад к последней карточке</button>' : ''}
         <a class="wide btnlink2" href="#/anki/${acc.id}">К колодам</a>`;
@@ -908,7 +970,7 @@ async function renderDroidStudy(acc, did) {
     ui.view.innerHTML = `<div class="score">${deck ? `<span class="new">${deck.new}</span> · <span class="lrn">${deck.learn}</span> · <span class="rev">${deck.review}</span>` : ''}<span style="margin-left:auto;display:flex;gap:6px">${backBtn()}<button class="reflink" id="bury">⏭ Отложить</button></span></div>
       <div class="anki-card" id="face"></div>
       <div id="snd" class="play"></div>
-      <div id="act"><button class="wide" id="showA">Показать ответ</button><p class="hint center swipe-hint">Смахни в любую сторону — ответ</p></div>`;
+      <div id="act"><button class="wide" id="showA">Показать ответ</button><p class="hint center swipe-hint">Смахни в любую сторону — ответ · тап — звук ещё раз</p></div>`;
     const face = ui.view.querySelector('#face');
     face.append(cardFrame(qs.html, css));
     const say = qs.sounds.length || as.sounds.length ? ttsFrom(info.fields) : null;
@@ -924,7 +986,8 @@ async function renderDroidStudy(acc, did) {
       await flushDroid();
       droidPending = { c, ease, ms: Date.now() - started, view: v };
       if (!back) answered++;
-      ankiCheer.answer(ease > 1);
+      cheerAnswer(ease > 1);
+      updateAccount(acc.id, { studiedAt: Date.now() });
     });
     ui.view.querySelector('#bury').onclick = () => act(async () => { await flushDroid(); await droid.bury(c); });
     ui.view.querySelector('#ankiBack')?.addEventListener('click', goBack);
@@ -939,8 +1002,7 @@ async function renderDroidStudy(acc, did) {
     else {
       snd(qs.sounds, [], 'front');
       ui.view.querySelector('#showA').onclick = reveal;
-      face.onclick = () => { if (!face.dataset.revealed) reveal(); };
-      swipeable(face, reveal, reveal, false);
+      swipeable(face, reveal, reveal, false, replaySound);
     }
     document.onkeydown = (e) => {
       if (!location.hash.includes('/study/') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
@@ -960,9 +1022,10 @@ async function renderDroidSettings(acc) {
   ui.view.innerHTML = `<div class="settings anki-form">
     ${formRow('Название блока', `<input id="sName" value="${esc(acc.name)}">`)}
     <p>Колоды AnkiDroid в этом блоке (ничего не выбрано — все):</p>
-    ${roots.map((d) => `<label class="row"><input type="checkbox" value="${d.id}" ${acc.decks?.includes(d.id) ? 'checked' : ''}> ${esc(d.name)}</label>`).join('') || '<p class="hint">Список колод недоступен</p>'}
+    ${roots.map((d) => `<label class="row"><input type="checkbox" class="deckPick" value="${d.id}" ${acc.decks?.includes(d.id) ? 'checked' : ''}> ${esc(d.name)}</label>`).join('') || '<p class="hint">Список колод недоступен</p>'}
     ${audioPrefsHtml(acc)}
     ${swipePrefsHtml()}
+    ${cheerPrefsHtml()}
     <h3>Звук и картинки</h3>
     <p class="hint">Android не даёт другим приложениям читать медиа AnkiDroid. Экспортируй колоду в AnkiDroid (⋮ у колоды → Экспорт, с медиа) и загрузи файл сюда один раз — повторить, когда появятся новые карточки с медиа.</p>
     <button class="wide ghost2" id="sMedia">📥 Загрузить медиа из .apkg/.colpkg</button>
@@ -971,9 +1034,10 @@ async function renderDroidSettings(acc) {
     <p class="hint">Убирается только плитка здесь — в AnkiDroid ничего не удаляется.</p></div>`;
   const $ = (s) => ui.view.querySelector(s);
   $('#sName').onchange = (e) => { updateAccount(acc.id, { name: e.target.value.trim() || acc.name }); ui.title('Настройки · ' + (e.target.value.trim() || acc.name)); };
-  ui.view.querySelectorAll('input[type=checkbox]').forEach((cb) => cb.onchange = () => updateAccount(acc.id, { decks: [...ui.view.querySelectorAll('input[type=checkbox]:checked')].map((c) => c.value) }));
+  ui.view.querySelectorAll('input.deckPick').forEach((cb) => cb.onchange = () => updateAccount(acc.id, { decks: [...ui.view.querySelectorAll('input.deckPick:checked')].map((c) => c.value) }));
   bindAudioPrefs(acc);
   bindSwipePrefs();
+  bindCheerPrefs();
   $('#sMedia').onclick = () => pickFile(async (file) => {
     const msg = (t) => { $('#syncMsg').textContent = t; };
     try { const n = await importMedia(acc.id, file, msg); msg(`✓ Загружено медиафайлов: ${n}`); } catch (e) { msg('Ошибка: ' + e.message); }

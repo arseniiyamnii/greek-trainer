@@ -3,6 +3,8 @@ import { LETTERS, DIGRAPHS, WORDS } from './data.js';
 import { VERSION } from './version.js';
 import { FW_MODES } from './fw.js';
 import { cheerRules, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft } from './cheer/cheer.js';
+import { isApp, canNotify, canRecognize, recognize, onListen, stopRecognize, applyAudio, audioBoost, duckMusic } from './native.js';
+import { reschedule, notifyPrefs, notifyPermission, testNotify } from './notify/notify.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
@@ -563,6 +565,64 @@ const MODES = [
 
 MODES.push(...FW_MODES);
 
+const sayNorm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ς/g, 'σ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+function editDist(a, b) {
+  const d = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = d[0];
+    d[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const t = d[j];
+      d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = t;
+    }
+  }
+  return d[b.length];
+}
+function spokenMatch(heard, alts, fuzzy) {
+  const want = alts.flat().filter(Boolean).map(sayNorm);
+  for (const h of heard.map(sayNorm)) {
+    if (want.includes(h)) return true;
+    if (want.some(w => /^\d+$/.test(w.replace(/ /g, '')) && w.replace(/ /g, '') === h.replace(/ /g, ''))) return true;
+    if (fuzzy && want.some(w => w.length >= 5 && editDist(h, w) <= Math.floor(w.length / 6))) return true;
+    if (fuzzy && want.some(w => h.split(' ').includes(w))) return true;
+  }
+  return false;
+}
+const baseMode = id => MODES.find(m => m.id === id);
+const fromBase = (id, extra = {}) => (o, key) => { const b = baseMode(id); return b.gen({ ...optsFor(b), ...extra, ...o }, key); };
+const SPEAK_MODES = [
+  {
+    id: 'spNumbers', title: 'Скажи число', sub: 'видишь цифры → говоришь',
+    options: [{ key: 'range', label: 'Диапазон', values: [['100', '0–100'], ['1000', '100–999'], ['1e4', '1 000–9 999'], ['1e6', 'до 1 млн']] }],
+    keyed: true,
+    gen(o, key) { const q = fromBase('numbers', { step: 1 })(o, key); return { ...q, alts: [q.say, String(q.key)] }; },
+  },
+  {
+    id: 'spTime', title: 'Скажи время', sub: 'и τέταρτο, παρά, μισή',
+    gen(o) { const q = fromBase('time', { style: 'spoken' })(o); return { ...q, alts: [q.say, digits(q.key)] }; },
+  },
+  {
+    id: 'spDates', title: 'Скажи дату', sub: '5 марта → πέντε Μαρτίου',
+    gen(o) { const q = fromBase('dates')(o); const [d, m] = q.key.split('.').map(Number); return { ...q, alts: [q.say, `${d} ${G.MONTHS_GEN[m - 1]}`] }; },
+  },
+  {
+    id: 'spWords', title: 'Скажи слово', sub: 'смысл → греческое слово вслух', fuzzy: true,
+    options: () => (baseMode('fwGreek').options || []).filter(op => op.key === 'lvl' || op.key === 'cat'),
+    gen(o, key) { const q = fromBase('fwGreek', { ans: 'pick' })(o, key); return { ...q, alts: q.accept || [], say: q.sayAfter?.[0], display: null }; },
+  },
+];
+if (canRecognize()) {
+  for (const m of SPEAK_MODES) {
+    if (typeof m.options === 'function') m.options = m.options();
+    MODES.push({
+      group: 'Говорение 🎤', kind: 'speak', options: [],
+      cheat: () => '<p>Нажми 🎤 и скажи ответ по-гречески. Распознаёт сервис Google — нужен интернет. Если не понял — можно повторить, ошибкой это не считается.</p>',
+      ...m,
+    });
+  }
+}
+
 const GOALS = {
   prices: [], phone: [],
   time: [{ dir: 'listen', style: 'spoken' }, { dir: 'read', style: 'spoken' }],
@@ -613,26 +673,46 @@ const days = load('gt.days', {});
 const cheerState = Object.assign({ run: 0, since: 0, next: 0 }, load('gt.cheer', {}));
 const MIN_GOAL = 10;
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-function dayGoal(d = new Date()) {
+const TIERS = [
+  { key: 'fire', frac: 0.75, name: 'огонь', cls: '' },
+  { key: 'blue', frac: 0.99, name: 'синий огонь', cls: 'blue' },
+  { key: 'black', frac: 1, name: 'чёрный огонь', cls: 'black' },
+];
+const tier = key => TIERS.find(t => t.key === key) || TIERS[0];
+const fireIcon = key => `<span class="fire ${tier(key).cls}">🔥</span>`;
+function dayGoal(d = new Date(), key = 'fire') {
   const x = new Date(d);
   let sum = 0;
   for (let i = 0; i < 7; i++) { x.setDate(x.getDate() - 1); sum += days[dayKey(x)] || 0; }
-  return Math.max(MIN_GOAL, Math.ceil((0.75 * sum) / 7));
+  return Math.max(MIN_GOAL, Math.ceil((tier(key).frac * sum) / 7));
 }
 function bumpDay() {
   const k = dayKey();
-  const goal = dayGoal();
+  const goals = TIERS.map(t => [t.key, dayGoal(new Date(), t.key)]);
   days[k] = (days[k] || 0) + 1;
   save('gt.days', days);
-  return days[k] === goal;
+  const hit = goals.filter(([, g]) => days[k] === g).map(([t]) => t);
+  if (hit.length) setTimeout(progressChanged, 0);
+  return hit.length ? hit[hit.length - 1] : false;
 }
-function streak() {
+function streak(key = 'fire') {
   const d = new Date();
-  if ((days[dayKey(d)] || 0) < dayGoal(d)) d.setDate(d.getDate() - 1);
+  if ((days[dayKey(d)] || 0) < dayGoal(d, key)) d.setDate(d.getDate() - 1);
   let n = 0;
-  while ((days[dayKey(d)] || 0) >= dayGoal(d)) { n++; d.setDate(d.getDate() - 1); }
+  while ((days[dayKey(d)] || 0) >= dayGoal(d, key)) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
+function ankiDone() {
+  const today = dayKey();
+  return ankiAccounts().filter(a => a.studiedAt && Date.now() - a.studiedAt < 7 * 864e5)
+    .every(a => a.countsAt && dayKey(new Date(a.countsAt)) === today && a.counts && a.counts.new + a.counts.learn + a.counts.review === 0);
+}
+function progressChanged() {
+  if (!canNotify()) return;
+  reschedule({ done: (days[dayKey()] || 0) >= dayGoal() && ankiDone() });
+}
+addEventListener('gt:progress', () => progressChanged());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') progressChanged(); });
 const plural = (n, a, b, c) => (n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? b : c);
 
 function modeDone(m) {
@@ -673,7 +753,7 @@ function overallPct() {
     wsum += w;
   }
   const total = wsum ? sum / wsum : 0;
-  return `Пройдено ${total > 0 && total < 0.01 ? '<1' : Math.floor(total * 100)}% · 🔥 ${streak()}`;
+  return `Пройдено ${total > 0 && total < 0.01 ? '<1' : Math.floor(total * 100)}% · ${TIERS.map(t => `${fireIcon(t.key)} ${streak(t.key)}`).join(' ')}`;
 }
 
 function overallHtml() {
@@ -687,9 +767,11 @@ function overallHtml() {
   const total = wsum ? sum / wsum : 0;
   const forecast = forecastText(total);
   const st = streak(), today = days[dayKey()] || 0;
+  const fires = TIERS.map(t => { const n = streak(t.key), g = dayGoal(new Date(), t.key); return `<span class="tier" title="${t.name}: ${Math.round(t.frac * 100)}% от среднего">${fireIcon(t.key)} <b>${n}</b> <small>${today >= g ? '✓' : `${today}/${g}`}</small></span>`; }).join('');
   const pctS = `${total > 0 && total < 0.01 ? '<1' : Math.floor(total * 100)}%`;
   return `<div class="overall">
-    <div class="ovtop"><b>Язык пройден на ${pctS}</b><span>🔥 ${st} ${plural(st, 'день', 'дня', 'дней')} подряд</span></div>
+    <div class="ovtop"><b>Язык пройден на ${pctS}</b><span>${st} ${plural(st, 'день', 'дня', 'дней')} подряд</span></div>
+    <div class="tiers">${fires}</div>
     <div class="bar"><i style="width:${(total * 100).toFixed(1)}%"></i></div>
     <div class="ovday">Сегодня: ${today} из ${dayGoal()} правильных${today >= dayGoal() ? ' ✓ стрик продлён' : ''}</div>
     <div class="ovday">${forecast}</div>
@@ -783,6 +865,7 @@ function render() {
   activeMode = r.id || null;
   $('#ver').textContent = r.name === 'home' ? `v${VERSION.n} · ${VERSION.date}` : `v${VERSION.n}`;
   $('#settingsBtn').href = r.id ? `#/settings/${r.id}` : '#/settings';
+  applyAudio(r.name === 'mode' || (r.name === 'anki' && r.parts?.includes('study')));
   $('#settingsBtn').hidden = r.name === 'settings' || r.name === 'hub';
   const switcher = r.name === 'home' || r.name === 'hub' || (r.name === 'anki' && r.parts.length === 1 && r.parts[0] !== 'new');
   title.classList.toggle('switch', switcher && r.name !== 'hub');
@@ -847,7 +930,7 @@ function renderHome() {
     <section><h2>${g}</h2><div class="tiles">
       ${MODES.filter(m => m.group === g).map(m => `
         <a class="tile" href="#/mode/${m.id}"><b>${m.title}</b><span>${m.sub}</span><i>${progressText(m, optsFor(m))}${pct(m.id)}</i></a>`).join('')}
-    </div></section>`).join('') + `<p class="hint center">«Выучено» — ответил правильно два раза подряд. В «Числах» — каждая цифра в каждом разряде три раза подряд.<br>«Язык пройден» — взвешенно: служебные слова ≈ 60%, числа 20%, время и даты 10%, алфавит 8%. Всё на полном уровне: числа до 10 млн на слух и при чтении, служебные слова уровня «всё». Стрик продлевается, если за день дал не меньше 75% от среднего числа правильных ответов за прошлые 7 дней (минимум ${MIN_GOAL}).</p>`;
+    </div></section>`).join('') + `<p class="hint center">«Выучено» — ответил правильно два раза подряд. В «Числах» — каждая цифра в каждом разряде три раза подряд.<br>«Язык пройден» — взвешенно: служебные слова ≈ 60%, числа 20%, время и даты 10%, алфавит 8%. Всё на полном уровне: числа до 10 млн на слух и при чтении, служебные слова уровня «всё». Стрик 🔥 продлевается, если за день дал не меньше 75% от среднего числа правильных ответов за прошлые 7 дней (минимум ${MIN_GOAL}). Синий огонь — от 99% среднего, чёрный — от 100%: их норма почти не снижается.</p>`;
 }
 
 let session = null;
@@ -1056,10 +1139,11 @@ function scheduleAutoNext() {
   }
 }
 
-function celebrate(force) {
+function celebrate(force, key = 'fire') {
   if (!cfg().cheer && !force) return;
-  const st = streak();
-  celebrateCard(pickCelebrate('celebrate'), { num: st, numLabel: `${plural(st, 'день', 'дня', 'дней')} подряд`, small: `Сегодня ${days[dayKey()] || 0} правильных`, cfg: cfg(), sound: cfg().cheerSound || force });
+  const st = streak(key), t = tier(key);
+  const c = pickCelebrate('celebrate');
+  celebrateCard(c && key !== 'fire' ? { ...c, cls: t.cls, icon: key === 'blue' ? '💙' : '🖤', title: `${t.name[0].toUpperCase()}${t.name.slice(1)}! ${c.title}` } : c, { num: st, numLabel: `${plural(st, 'день', 'дня', 'дней')} подряд${key === 'fire' ? '' : ` · ${t.name}`}`, small: `Сегодня ${days[dayKey()] || 0} правильных`, cfg: cfg(), sound: cfg().cheerSound || force });
 }
 
 const RING_SIZE = 5;
@@ -1170,6 +1254,12 @@ function renderQuestion() {
   if (cd && mode.cheat) cd.innerHTML = mode.cheat(session.opts, q);
   updateScore();
 
+  if (mode.kind === 'speak') {
+    card.innerHTML = `${q.display ? `<span class="mid">${esc(q.display)}</span>` : q.prompt}<p class="hint">Скажи по-гречески</p>`;
+    ans.innerHTML = `<button class="wide mic" data-act="mic">🎤 Сказать</button><p class="hint center" id="micState"></p><button class="wide ghost2 idk" data-act="idk">🤷 Не знаю</button>`;
+    if (cfg().autoplay) setTimeout(() => { if (session?.q === q && !session.answered) listenAnswer(); }, 200);
+    return;
+  }
   if (mode.kind === 'type') {
     card.innerHTML = q.prompt;
     ans.innerHTML = `<form class="inp typf"><input id="inp" lang="el" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="формы по порядку через пробел · пусто = не знаю"><button>Проверить</button></form><p class="err" id="kbd" hidden>Включи греческую раскладку клавиатуры (Ελληνικά)</p>`;
@@ -1217,6 +1307,33 @@ function renderQuestion() {
   if ((listen || (mode.kind === 'choice' && q.say)) && cfg().autoplay) setTimeout(() => { if (session?.q === q && !session.answered) speak(q.say); }, 250);
 }
 
+let listening = false;
+async function listenAnswer() {
+  const s = session, q = s?.q;
+  if (!q || s.done || listening) return;
+  const st = $('#micState'), btn = $('[data-act=mic]');
+  const say = t => { if (st) st.textContent = t; };
+  listening = true;
+  btn?.classList.add('on');
+  say('Слушаю…');
+  const off = onListen(e => { if (e.state === 'speech') say('Слышу…'); else if (e.state === 'end') say('Распознаю…'); });
+  try {
+    stopSpeech();
+    const heard = await recognize('el-GR');
+    if (session !== s || s.q !== q || s.done) return;
+    if (!heard.length) { say('Не расслышал — нажми 🎤 и скажи ещё раз'); return; }
+    const ok = spokenMatch(heard, q.alts || [], s.mode.fuzzy);
+    say('');
+    grade(ok, ok ? '' : heard[0]);
+  } catch (e) {
+    if (String(e?.message) !== 'cancelled') say(e?.message || 'Ошибка распознавания');
+  } finally {
+    listening = false;
+    off();
+    btn?.classList.remove('on');
+  }
+}
+
 function grade(ok, given, feedback = true) {
   const s = session;
   if (s.done) return;
@@ -1249,7 +1366,7 @@ function grade(ok, given, feedback = true) {
   } else recordItem(s.mode, s.opts, q, ok, given, cheated);
   const reached = ok ? bumpDay() : false;
   const unknown = given === null && !ok;
-  s.run = cheerRules(cheerState, { ok, unknown, reached, cfg: cfg(), onReached: () => celebrate() });
+  s.run = cheerRules(cheerState, { ok, unknown, reached: !!reached, cfg: cfg(), onReached: () => celebrate(false, reached) });
   save('gt.cheer', cheerState);
   updateScore();
   if (feedback) showFeedback(raw, given, cheated);
@@ -1258,7 +1375,7 @@ function grade(ok, given, feedback = true) {
 function showFeedback(ok, given, cheated = false) {
   const { mode, q } = session;
   session.answered = true;
-  const greekText = q.say && mode.kind === 'input' ? q.say : q.greek;
+  const greekText = q.say && (mode.kind === 'input' || (mode.kind === 'speak' && !q.accept)) ? q.say : q.greek;
   const head = ok === null ? '' : ok && cheated ? `<div class="res cheat">Верно, но с подсказкой — не засчитано</div>` : ok ? `<div class="res ok">Верно</div>` : given === null ? `<div class="res bad">Не знаю</div>` : `<div class="res bad">Неверно${given ? `: <s>${esc(given)}</s>` : ''}</div>`;
   $('#feedback').innerHTML = `
     <div class="fb ${ok === false ? 'bad' : ok && cheated ? 'cheat' : ok ? 'ok' : ''}">
@@ -1293,7 +1410,7 @@ function showFeedback(ok, given, cheated = false) {
   }
   $('#nextBtn')?.focus({ preventScroll: true });
   $('#feedback').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  if (q.sayAfter || mode.kind === 'card' || (mode.kind === 'input' && !isListen())) speak(q.sayAfter || q.say);
+  if (q.sayAfter || mode.kind === 'card' || mode.kind === 'speak' || (mode.kind === 'input' && !isListen())) speak(q.sayAfter || q.say);
   if (ok === true && !cheated && cfg().autoNext) scheduleAutoNext();
 }
 
@@ -1347,7 +1464,8 @@ view.addEventListener('click', e => {
   else if (act === 'onlyAll') setOnly('all');
   else if (act === 'examAgain') { session.exam = null; startExam(); }
   else if (act === 'examStop') { if (confirm('Прервать экзамен? Уже данные ответы сохранятся.')) { stopExam(); nextQuestion(); } }
-  else if (act === 'idk' && !session.done) grade(false, null);
+  else if (act === 'idk' && !session.done) { stopRecognize(); grade(false, null); }
+  else if (act === 'mic' && !session.done) listenAnswer();
   else if (act === 'reveal') { session.done = false; showFeedback(null); }
   else if (act === 'know' || act === 'dontknow') {
     session.done = false;
@@ -1496,6 +1614,22 @@ function renderSettings(modeId) {
       </label>
       <button class="wide" id="test">🔊 Проверить голос</button>
       <p class="hint" id="diag"></p>
+      ${mode ? '' : `<h2>Громкость</h2>
+      <label>Громкость озвучки: <b id="boostV">${Math.round(audioBoost() * 100)}%</b>
+        <input type="range" id="boost" min="1" max="3" step="0.1" value="${audioBoost()}">
+      </label>
+      <p class="hint">Выше 100% — усиление поверх максимума телефона, чтобы озвучка была громче музыки. ${isApp() ? 'В приложении усиливается и голос, и звук карточек Anki.' : 'В браузере усиливается только звук карточек Anki; голос — только в приложении.'} Если хрипит — убавь.</p>
+      ${isApp() ? `<label class="row"><input type="checkbox" id="duck" ${duckMusic() ? 'checked' : ''}> Приглушать музыку во время занятия</label>
+      <p class="hint">Пока открыто упражнение или карточки Anki, музыка из других приложений играет тише (как при подсказках навигатора). Вышел из занятия — громкость возвращается.</p>` : ''}
+      ${canNotify() ? `<h2>Напоминания</h2>
+      <label class="row"><input type="checkbox" id="notify" ${notifyPrefs().on ? 'checked' : ''}> Напоминать позаниматься</label>
+      <label>Во сколько (через запятую)
+        <input id="notifyTimes" value="${esc(notifyPrefs().raw)}" placeholder="19:00, 21:30" inputmode="text">
+      </label>
+      <label class="row"><input type="checkbox" id="notifyOffer" ${notifyPrefs().offer ? 'checked' : ''}> Если всё сделано — всё равно предлагать ещё</label>
+      <p class="hint">Не сделал норму дня (задания или карточки Anki) — напоминание с шуточными угрозами. Сделал — дружеский торг «ещё чуть-чуть». Тексты обновляются сами.</p>
+      <button class="wide ghost2" id="notifyTest">🔔 Прислать пробное через 5 секунд</button>
+      <p class="hint" id="notifyMsg"></p>` : ''}`}
       ${mode ? `<button class="wide ghost2" id="resetMode">Вернуть общие настройки</button>
         <a class="wide btnlink" href="#/mode/${mode.id}">К упражнению</a>` : `<h2>Перенос между браузерами</h2>
       <p class="hint">Экспорт сохраняет файл со всем прогрессом и настройками. Импорт ничего не стирает: прогресс объединяется с текущим (по каждой карточке берётся лучший результат), дни стрика — тоже.</p>
@@ -1532,6 +1666,16 @@ function renderSettings(modeId) {
   $('#cheerGap').oninput = e => { set('cheerGap', +e.target.value); $('#cheerGapV').textContent = fmtGap(+e.target.value); };
   $('#toastSec').oninput = e => { set('toastSec', +e.target.value); $('#toastV').textContent = `${e.target.value} с`; };
   if (!mode) $('#testCeleb').onclick = () => celebrate(true);
+  if (!mode) {
+    $('#boost').oninput = e => { settings.audioBoost = +e.target.value; save('gt.settings', settings); $('#boostV').textContent = `${Math.round(+e.target.value * 100)}%`; applyAudio(false); };
+    $('#duck')?.addEventListener('change', e => { settings.duckMusic = e.target.checked; save('gt.settings', settings); });
+    const nmsg = t => { const m = $('#notifyMsg'); if (m) m.textContent = t; };
+    const resched = async ask => { const p = await notifyPermission(ask); if (p !== 'granted' && notifyPrefs().on) nmsg('Нет разрешения на уведомления — разреши в настройках Android.'); else nmsg(''); progressChanged(); };
+    $('#notify')?.addEventListener('change', e => { settings.notify = e.target.checked; save('gt.settings', settings); resched(e.target.checked); });
+    $('#notifyTimes')?.addEventListener('change', e => { settings.notifyTimes = e.target.value; save('gt.settings', settings); resched(false); });
+    $('#notifyOffer')?.addEventListener('change', e => { settings.notifyOffer = e.target.checked; save('gt.settings', settings); resched(false); });
+    $('#notifyTest')?.addEventListener('click', async () => { nmsg((await testNotify()) ? 'Отправлено — придёт через 5 секунд.' : 'Нет разрешения на уведомления.'); resched(false); });
+  }
   $('#cheerSound').onchange = e => { set('cheerSound', e.target.checked); if (e.target.checked) fanfare(); };
   if (!mode) offlineStatus();
   $('#test').onclick = () => {
@@ -1612,6 +1756,10 @@ window.addEventListener('hashchange', () => {
   render();
 });
 render();
+if (canNotify() && notifyPrefs().on && !localStorage.getItem('gt.notifyAsked')) {
+  localStorage.setItem('gt.notifyAsked', '1');
+  notifyPermission(true).then(progressChanged);
+} else progressChanged();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('./sw.js').catch(() => {});

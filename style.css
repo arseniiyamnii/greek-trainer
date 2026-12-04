@@ -339,3 +339,13 @@ table.typ td small { font-size: 11px; color: var(--muted); }
 .swipe-pad { padding: 26px 12px; text-align: center; color: var(--muted); margin-top: 6px; }
 .swipe-pad p { margin: 0; }
 .ringsz { font-size: 13px; color: var(--muted); }
+.tiers { display: flex; gap: 8px; margin: 6px 0 2px; flex-wrap: wrap; }
+.tier { display: inline-flex; align-items: baseline; gap: 4px; padding: 3px 10px; border-radius: 999px; background: #8881; font-size: 15px; }
+.tier small { opacity: .7; font-size: 12px; }
+.fire.blue { filter: hue-rotate(190deg) saturate(1.6); }
+.fire.black { filter: grayscale(1) brightness(.3) drop-shadow(0 0 1.5px #fff8); }
+.celebrate.blue .ccard { background: linear-gradient(160deg, #6fc3ff, #2a6fdb 60%, #173e8f); }
+.celebrate.black .ccard { background: linear-gradient(160deg, #4a4a4a, #1b1b1b 60%, #000); }
+.mic { font-size: 20px; padding: 16px; }
+.mic.on { animation: micPulse 1s ease-in-out infinite; }
+@keyframes micPulse { 50% { box-shadow: 0 0 0 10px #e8452c33; } }
