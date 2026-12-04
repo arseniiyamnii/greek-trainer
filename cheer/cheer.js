@@ -38,24 +38,84 @@ export function settings() {
   return Object.assign({ cheer: true, cheerSound: true, toastSec: 5, cheerEvery: 5, cheerGap: 60 }, load('gt.settings', {}));
 }
 
-const usedMsg = load('gt.usedMsg', {});
-export function pickMsg(id, list) {
+export const RARITY = {
+  c: { w: 10, cd: 0, name: 'обычная' },
+  r: { w: 2, cd: 72, name: 'редкая', badge: '✨ редкая фраза' },
+  e: { w: 0.6, cd: 24 * 14, name: 'легендарная', badge: '💎 легендарная фраза' },
+};
+const rarities = () => {
+  const o = {};
+  for (const [k, v] of Object.entries(RARITY)) o[k] = { ...v, ...(current?.rarity?.[k] || {}) };
+  return o;
+};
+export const rarityOf = (m) => (m && typeof m === 'object' && RARITY[m.r] ? m.r : 'c');
+export const msgKey = (m) => {
+  const t = typeof m === 'string' ? m : [m?.title, m?.body, m?.gr, m?.ru].filter(Boolean).join('|');
+  let h = 5381;
+  for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+};
+
+const seen = load('gt.msgSeen', {});
+const recent = load('gt.msgRecent', {});
+export function pickMsg(id, list, { at = Date.now(), commit = true } = {}) {
   if (!list?.length) return null;
-  const used = new Set(usedMsg[id] || []);
-  let free = list.map((_, i) => i).filter((i) => !used.has(i));
-  if (!free.length) { used.clear(); free = list.map((_, i) => i); }
-  const i = pick(free);
-  used.add(i);
-  usedMsg[id] = [...used];
-  save('gt.usedMsg', usedMsg);
-  return list[i];
+  const rar = rarities();
+  const items = list.map((m) => ({ m, k: msgKey(m), t: rarityOf(m) }));
+  const rec = new Set(recent[id] || []);
+  const cool = (x) => {
+    const s = seen[x.k];
+    const hours = x.m?.every ?? rar[x.t].cd;
+    return s && hours > 0 && Math.abs(at - s[0]) < hours * 3600e3;
+  };
+  let cand = items.filter((x) => !cool(x) && !(x.t === 'c' && rec.has(x.k)));
+  if (!cand.length) cand = items.filter((x) => !cool(x));
+  if (!cand.length) cand = items.filter((x) => x.t === 'c');
+  if (!cand.length) cand = items;
+  const w = cand.map((x) => (x.m?.w ?? rar[x.t].w) * (seen[x.k] ? 1 : 2));
+  let r = Math.random() * w.reduce((a, b) => a + b, 0);
+  let i = 0;
+  while (i < cand.length - 1 && (r -= w[i]) >= 0) i++;
+  const x = cand[i];
+  if (commit) {
+    seen[x.k] = [at, (seen[x.k]?.[1] || 0) + 1];
+    if (x.t === 'c') {
+      const keep = Math.floor(items.filter((y) => y.t === 'c').length * 0.6);
+      recent[id] = [...(recent[id] || []).filter((k) => k !== x.k), x.k].slice(-keep);
+    }
+    save('gt.msgSeen', seen);
+    save('gt.msgRecent', recent);
+  }
+  return x.m;
 }
+export function msgStats(lists) {
+  const all = new Map();
+  for (const l of lists) for (const m of l || []) all.set(msgKey(m), rarityOf(m));
+  const out = {};
+  for (const [k, t] of all) {
+    out[t] ||= { total: 0, seen: 0 };
+    out[t].total++;
+    if (seen[k]) out[t].seen++;
+  }
+  return out;
+}
+export const allLists = (p = current) => {
+  if (!p) return [];
+  const l = [];
+  for (const v of Object.values(p)) {
+    if (Array.isArray(v)) l.push(v);
+    else if (v && typeof v === 'object') for (const x of Object.values(v)) if (Array.isArray(x)) l.push(x);
+  }
+  return l;
+};
+const badge = (m) => rarities()[rarityOf(m)].badge || '';
 
 export function streakMsg(run) {
   const p = current || {};
   const own = p.streakN?.[run];
-  if (own?.length && Math.random() < 0.75) return { ru: pickMsg(`n${run}`, own) };
-  if (p.streakAny?.length && Math.random() < 0.5) return { ru: pickMsg('nany', p.streakAny).replaceAll('{n}', run) };
+  const wrap = (m) => (typeof m === 'string' ? { ru: m } : m);
+  if (own?.length && Math.random() < 0.75) return wrap(pickMsg(`n${run}`, own));
+  if (p.streakAny?.length && Math.random() < 0.5) { const m = wrap(pickMsg('nany', p.streakAny)); return { ...m, ru: m.ru.replaceAll('{n}', run) }; }
   return pickMsg('streak', p.streak) || { ru: `${run} подряд! 🏆` };
 }
 
@@ -89,12 +149,13 @@ export function toast(ok, run, big, cfg = settings()) {
   const c = big ? streakMsg(run) : ok ? pickMsg('praise', p.praise) : pickMsg('comfort', p.comfort);
   if (!c) return false;
   const sub = big ? `${run} ${plural(run, 'правильный', 'правильных', 'правильных')} подряд!` : c.gr ? c.ru || '' : '';
+  const b = badge(c);
   document.querySelector('.toast')?.remove();
   const t = document.createElement('div');
-  t.className = `toast ${ok ? 'good' : 'soft'}`;
+  t.className = `toast ${ok ? 'good' : 'soft'} rar-${rarityOf(c)}`;
   t.innerHTML = `<div class="temoji">${big ? '🏆' : ok ? pick(['🎉', '⭐', '👏', '💪', '🌟']) : pick(['🤗', '🌱', '💙', '🙌'])}</div><div>${c.gr
     ? `<b class="greek">${esc(c.gr)}</b><em>«${esc(c.tr)}»</em>`
-    : `<b class="joke">${esc(c.ru)}</b>`}${sub ? `<span>${esc(sub)}</span>` : ''}</div>`;
+    : `<b class="joke">${esc(c.ru)}</b>`}${sub ? `<span>${esc(sub)}</span>` : ''}${b ? `<i class="rbadge">${b}</i>` : ''}</div>`;
   t.addEventListener('click', () => t.remove());
   document.body.appendChild(t);
   requestAnimationFrame(() => t.classList.add('show'));
@@ -107,20 +168,20 @@ export function celebrateCard(c, { num, numLabel, small, cfg = settings(), sound
   if (!c) return;
   document.querySelector('.celebrate')?.remove();
   const el = document.createElement('div');
-  el.className = `celebrate ${c.cls || 'gold'}`;
+  el.className = `celebrate ${c.cls || 'gold'} rar-${rarityOf(c)}`;
   const bits = Array.from({ length: 40 }, () => `<i style="left:${rnd(0, 100)}%;animation-delay:${(Math.random() * 0.8).toFixed(2)}s;animation-duration:${(1.8 + Math.random() * 1.6).toFixed(2)}s;background:hsl(${rnd(0, 360)} 85% 60%);transform:rotate(${rnd(0, 360)}deg)"></i>`).join('');
   el.innerHTML = `<div class="confetti">${bits}</div>
     <div class="ccard"><div class="cicon">${c.icon || '🎉'}</div>
       ${num != null ? `<div class="cnum">${esc(num)}</div><div class="cdays">${esc(numLabel || '')}</div>` : ''}
       <h3>${esc(c.title)}</h3>${c.gr ? `<p class="greek">${esc(c.gr)}</p><p class="ctr">«${esc(c.tr)}»</p>` : ''}
-      <small>${small ? esc(small) + ' · ' : ''}нажми, чтобы закрыть</small></div>`;
+      ${badge(c) ? `<i class="rbadge">${badge(c)}</i>` : ''}<small>${small ? esc(small) + ' · ' : ''}нажми, чтобы закрыть</small></div>`;
   el.addEventListener('click', () => el.remove());
   document.body.appendChild(el);
   requestAnimationFrame(() => el.classList.add('show'));
   setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 500); }, cfg.toastSec * 2000);
   if (sound) bigFanfare();
 }
-export const pickCelebrate = (kind = 'celebrate') => { const l = current?.[kind]; return l?.length ? pick(l) : null; };
+export const pickCelebrate = (kind = 'celebrate') => pickMsg(kind, current?.[kind]);
 
 export const cheerNext = (cfg = settings()) => { const n = cfg.cheerEvery; return Math.max(1, rnd(n - 1, n + 1)); };
 

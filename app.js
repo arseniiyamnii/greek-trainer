@@ -2,9 +2,9 @@ import * as G from './greek.js';
 import { LETTERS, DIGRAPHS, WORDS } from './data.js';
 import { VERSION } from './version.js';
 import { FW_MODES } from './fw.js';
-import { cheerRules, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft } from './cheer/cheer.js';
+import { cheerRules, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists } from './cheer/cheer.js';
 import { canNotify, canRecognize, recognize, onListen, stopRecognize } from './native.js';
-import { reschedule, notifyPrefs, notifyPermission, testNotify } from './notify/notify.js';
+import { reschedule, notifyPrefs, notifyPermission, testNotify, notifyPack } from './notify/notify.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
@@ -1560,6 +1560,12 @@ function importData(text, overrideSettings) {
   for (const [k, v] of Object.entries(next)) save(k, v);
 }
 
+function collectionHtml() {
+  const st = msgStats([...allLists(), ...allLists(notifyPack())]);
+  const row = (k, label) => (st[k] ? `${label}: <b>${st[k].seen} из ${st[k].total}</b>` : '');
+  return `<p class="hint collection">Коллекция фраз: ${[row('c', 'обычные'), row('r', '✨ редкие'), row('e', '💎 легендарные')].filter(Boolean).join(' · ')}<br>Обычные крутятся постоянно, редкие выпадают раз в пару дней, легендарные — раз в одну-две недели.</p>`;
+}
+
 function renderSettings(modeId) {
   const mode = MODES.find(m => m.id === modeId);
   title.textContent = mode ? `Настройки: ${mode.title}` : 'Общие настройки';
@@ -1607,7 +1613,7 @@ function renderSettings(modeId) {
       <label>Сколько держатся таблички: <b id="toastV">${c.toastSec} с</b>${mark('toastSec')}
         <input type="range" id="toastSec" min="1" max="15" step="1" value="${c.toastSec}">
       </label>
-      ${mode ? '' : '<button class="wide ghost2" id="testCeleb">🎉 Показать праздник стрика</button>'}
+      ${mode ? '' : `<button class="wide ghost2" id="testCeleb">🎉 Показать праздник стрика</button>${collectionHtml()}`}
       <label>Задержка перед следующим (считается от ответа): <b id="delayV">${c.autoNextDelay.toFixed(1)} с</b>${mark('autoNextDelay')}
         <input type="range" id="delay" min="0" max="5" step="0.1" value="${c.autoNextDelay}">
       </label>

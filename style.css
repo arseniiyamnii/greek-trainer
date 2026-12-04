@@ -349,3 +349,12 @@ table.typ td small { font-size: 11px; color: var(--muted); }
 .mic { font-size: 20px; padding: 16px; }
 .mic.on { animation: micPulse 1s ease-in-out infinite; }
 @keyframes micPulse { 50% { box-shadow: 0 0 0 10px #e8452c33; } }
+.rbadge { display: block; margin-top: 4px; font-style: normal; font-size: 12px; font-weight: 700; letter-spacing: .02em; color: var(--muted); }
+.toast.rar-r { border-color: #5b8def; background: linear-gradient(135deg, rgba(91,141,239,.06), rgba(91,141,239,.22)), var(--surface); }
+.toast.rar-r .rbadge { color: #5b8def; }
+.toast.rar-e { border-color: #b65bef; background: linear-gradient(135deg, rgba(182,91,239,.22), rgba(255,196,0,.18)), var(--surface); box-shadow: 0 0 0 3px rgba(182,91,239,.25), 0 10px 30px rgba(0,0,0,.3); }
+.toast.rar-e .rbadge { color: #b65bef; }
+.toast.rar-e.show .temoji { animation: pop .6s ease-out, spin 1.2s ease-in-out .6s; }
+.celebrate .rbadge { margin: 6px 0 2px; font-size: 14px; color: #b65bef; }
+.celebrate.rar-r .rbadge { color: #5b8def; }
+@keyframes spin { to { transform: rotate(360deg); } }

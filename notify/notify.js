@@ -1,5 +1,5 @@
 import { canNotify, notifier } from '../native.js';
-import { pickMsg } from '../cheer/cheer.js';
+import { pickMsg, rarityOf } from '../cheer/cheer.js';
 
 const PACK_URL = new URL('./pack.json', import.meta.url).href;
 const PACK_KEY = 'gt.notify.pack';
@@ -17,6 +17,8 @@ async function refreshPack() {
   } catch {}
   return pack;
 }
+
+export const notifyPack = () => pack;
 
 export function notifyPrefs() {
   const s = load('gt.settings', {});
@@ -40,6 +42,16 @@ export async function notifyPermission(ask = false) {
   } catch { return 'denied'; }
 }
 
+const SLOTS_KEY = 'gt.notify.slots';
+function slotMsg(slots, key, kind, list, at) {
+  const old = slots[key];
+  if (old && list?.some((m) => m.title === old.title && m.body === old.body)) return old;
+  const m = pickMsg(kind === 'done' ? 'notifyDone' : 'notifyTodo', list, { at });
+  if (m) slots[key] = m;
+  return m;
+}
+const decorate = (m) => ({ title: rarityOf(m) === 'e' ? `💎 ${m.title}` : rarityOf(m) === 'r' ? `✨ ${m.title}` : m.title, body: m.body });
+
 let busy = Promise.resolve();
 export function reschedule(status) {
   busy = busy.then(() => run(status)).catch(() => {});
@@ -58,6 +70,7 @@ async function run({ done }) {
   const p = pack || (await refreshPack()) || {};
   const now = Date.now();
   const list = [];
+  const slots = Object.fromEntries(Object.entries(load(SLOTS_KEY, {})).filter(([k]) => +k.split('|')[0] > now - 864e5));
   for (let d = 0; d < DAYS_AHEAD; d++) {
     prefs.times.forEach(([h, m], i) => {
       const at = new Date();
@@ -66,18 +79,21 @@ async function run({ done }) {
       if (at.getTime() <= now + 30e3) return;
       const finished = d === 0 && done;
       if (finished && !prefs.offer) return;
-      const c = finished ? pickMsg('notifyDone', p.done) : pickMsg('notifyTodo', p.todo);
+      const kind = finished ? 'done' : 'todo';
+      const c = slotMsg(slots, `${at.getTime()}|${kind}`, kind, p[kind], at.getTime());
       if (!c) return;
-      list.push({ id: BASE_ID + d * 10 + i, title: c.title, body: c.body, schedule: { at, allowWhileIdle: true } });
+      list.push({ id: BASE_ID + d * 10 + i, ...decorate(c), schedule: { at, allowWhileIdle: true } });
     });
   }
+  save(SLOTS_KEY, slots);
   if (list.length) await n.schedule({ notifications: list });
 }
 
 export async function testNotify() {
   if ((await notifyPermission(true)) !== 'granted') return false;
   const p = pack || (await refreshPack()) || {};
-  const c = pickMsg('notifyTodo', p.todo) || { title: 'Проверка', body: 'Уведомления работают' };
+  const m = pickMsg('notifyTodo', p.todo);
+  const c = m ? decorate(m) : { title: 'Проверка', body: 'Уведомления работают' };
   await notifier().schedule({ notifications: [{ id: BASE_ID + 99, title: c.title, body: c.body, schedule: { at: new Date(Date.now() + 5000), allowWhileIdle: true } }] });
   return true;
 }
