@@ -6,7 +6,6 @@ import { accounts, account, saveAccounts, updateAccount, getCol, putCol, deleteA
 import { readPackage, writePackage } from './pkg.js';
 import * as droid from './droid.js';
 import { cheerer, celebrateCard, pickCelebrate, settings as cheerBase } from '../cheer/cheer.js';
-import { boosted } from '../native.js';
 
 const CHEER_KEY = 'gt.anki.cheerCfg';
 const STEP_SETS = { rare: [10, 25, 50, 100, 150, 200, 300, 400, 500], ten: 'every10', five: 'every5', off: [] };
@@ -680,7 +679,7 @@ async function soundBox(acc, box, list, skip = [], fixHref = null, say = null, s
   let missing = 0;
   const play = (i) => {
     stopSound();
-    if (urls[i]) { player = boosted(new Audio(urls[i])); player.play().catch(() => {}); } else speak(say);
+    if (urls[i]) { player = new Audio(urls[i]); player.play().catch(() => {}); } else speak(say);
   };
   list.forEach((f, i) => {
     const b = document.createElement('button');
@@ -699,7 +698,7 @@ async function soundBox(acc, box, list, skip = [], fixHref = null, say = null, s
       if (k >= seq.length || tk !== playToken) return;
       const i = seq[k];
       if (urls[i]) {
-        const a = boosted(new Audio(urls[i]));
+        const a = new Audio(urls[i]);
         player = a;
         a.onended = () => { if (player === a) playAt(k + 1); };
         a.play().catch(() => {});

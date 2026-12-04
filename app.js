@@ -3,7 +3,7 @@ import { LETTERS, DIGRAPHS, WORDS } from './data.js';
 import { VERSION } from './version.js';
 import { FW_MODES } from './fw.js';
 import { cheerRules, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft } from './cheer/cheer.js';
-import { isApp, canNotify, canRecognize, recognize, onListen, stopRecognize, applyAudio, audioBoost, duckMusic } from './native.js';
+import { canNotify, canRecognize, recognize, onListen, stopRecognize } from './native.js';
 import { reschedule, notifyPrefs, notifyPermission, testNotify } from './notify/notify.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -865,7 +865,6 @@ function render() {
   activeMode = r.id || null;
   $('#ver').textContent = r.name === 'home' ? `v${VERSION.n} · ${VERSION.date}` : `v${VERSION.n}`;
   $('#settingsBtn').href = r.id ? `#/settings/${r.id}` : '#/settings';
-  applyAudio(r.name === 'mode' || (r.name === 'anki' && r.parts?.includes('study')));
   $('#settingsBtn').hidden = r.name === 'settings' || r.name === 'hub';
   const switcher = r.name === 'home' || r.name === 'hub' || (r.name === 'anki' && r.parts.length === 1 && r.parts[0] !== 'new');
   title.classList.toggle('switch', switcher && r.name !== 'hub');
@@ -1614,14 +1613,7 @@ function renderSettings(modeId) {
       </label>
       <button class="wide" id="test">🔊 Проверить голос</button>
       <p class="hint" id="diag"></p>
-      ${mode ? '' : `<h2>Громкость</h2>
-      <label>Громкость озвучки: <b id="boostV">${Math.round(audioBoost() * 100)}%</b>
-        <input type="range" id="boost" min="1" max="3" step="0.1" value="${audioBoost()}">
-      </label>
-      <p class="hint">Выше 100% — усиление поверх максимума телефона, чтобы озвучка была громче музыки. ${isApp() ? 'В приложении усиливается и голос, и звук карточек Anki.' : 'В браузере усиливается только звук карточек Anki; голос — только в приложении.'} Если хрипит — убавь.</p>
-      ${isApp() ? `<label class="row"><input type="checkbox" id="duck" ${duckMusic() ? 'checked' : ''}> Приглушать музыку во время занятия</label>
-      <p class="hint">Пока открыто упражнение или карточки Anki, музыка из других приложений играет тише (как при подсказках навигатора). Вышел из занятия — громкость возвращается.</p>` : ''}
-      ${canNotify() ? `<h2>Напоминания</h2>
+      ${mode ? '' : `${canNotify() ? `<h2>Напоминания</h2>
       <label class="row"><input type="checkbox" id="notify" ${notifyPrefs().on ? 'checked' : ''}> Напоминать позаниматься</label>
       <label>Во сколько (через запятую)
         <input id="notifyTimes" value="${esc(notifyPrefs().raw)}" placeholder="19:00, 21:30" inputmode="text">
@@ -1667,8 +1659,6 @@ function renderSettings(modeId) {
   $('#toastSec').oninput = e => { set('toastSec', +e.target.value); $('#toastV').textContent = `${e.target.value} с`; };
   if (!mode) $('#testCeleb').onclick = () => celebrate(true);
   if (!mode) {
-    $('#boost').oninput = e => { settings.audioBoost = +e.target.value; save('gt.settings', settings); $('#boostV').textContent = `${Math.round(+e.target.value * 100)}%`; applyAudio(false); };
-    $('#duck')?.addEventListener('change', e => { settings.duckMusic = e.target.checked; save('gt.settings', settings); });
     const nmsg = t => { const m = $('#notifyMsg'); if (m) m.textContent = t; };
     const resched = async ask => { const p = await notifyPermission(ask); if (p !== 'granted' && notifyPrefs().on) nmsg('Нет разрешения на уведомления — разреши в настройках Android.'); else nmsg(''); progressChanged(); };
     $('#notify')?.addEventListener('change', e => { settings.notify = e.target.checked; save('gt.settings', settings); resched(e.target.checked); });
