@@ -219,7 +219,7 @@ export const FW_MODES = [
           prompt: `<span class="mid greek" ${sayAttr(w.el)}>${esc(w.el)}</span><p class="sent greek" ${sayAttr(plain(e[0]))}>${hl(e[0])}</p>${trBox(e[1])}<p class="hint">Отметь все значения этого слова (их ${own.length === 1 ? 'может быть и одно' : 'несколько'})</p>`,
           choices: shuffle([...own.map(sn => ({ label: sn, ok: true })), ...extra]),
           answer: `${w.el} — ${own.join('; ')}`, greek: w.tr, html: wordFb(w, e),
-          say: [w.el, plain(e[0])], sayAfter: [w.el, plain(e[0])],
+          say: [w.el, plain(e[0])], sayAfter: [w.el, plain(e[0])], exVoice: true,
         };
       }
       const opts = shuffle([w, ...others(w, 3, x => x.ru, undefined, wordPool(o))]);
@@ -228,7 +228,7 @@ export const FW_MODES = [
         prompt: `<span class="mid greek" ${sayAttr(w.el)}>${esc(w.el)}</span><p class="sent greek" ${sayAttr(plain(e[0]))}>${hl(e[0])}</p>${trBox(e[1])}`,
         choices: opts.map(x => ({ label: x.ru, ok: x === w, key: x.id, whom: `«${x.ru}» — это ${x.el} (${x.tr})` })),
         answer: `${w.el} — ${w.ru}`, greek: w.tr, html: wordFb(w, e),
-        say: [w.el, plain(e[0])], sayAfter: [w.el, plain(e[0])],
+        say: [w.el, plain(e[0])], sayAfter: [w.el, plain(e[0])], exVoice: true,
       };
     },
   },
@@ -242,7 +242,7 @@ export const FW_MODES = [
         prompt: `<span class="mid">${esc(w.ru)}</span><p class="hint">${CAT_NAME[w.cat] || ''} · «${esc(e[2])}»</p>`,
         choices: opts.map(x => ({ label: x.el, ok: x === w, greek: true, key: x.id, whom: `${x.el} (${x.tr}) — это «${x.ru}»` })),
         answer: `${w.el} — ${w.ru}`, accept: synEls(w), greek: w.tr, html: wordFb(w, e),
-        sayAfter: [w.el, plain(e[0])],
+        sayAfter: [w.el, plain(e[0])], exVoice: true,
       };
     },
   },
@@ -253,7 +253,7 @@ export const FW_MODES = [
       const opts = shuffle([w, ...others(w, 3, x => phon(x.el), undefined, wordPool(o))]);
       return {
         key: w.id,
-        say: [w.el, plain(e[0])], sayAfter: [w.el, plain(e[0])],
+        say: [w.el, plain(e[0])], sayAfter: [w.el, plain(e[0])], exVoice: true,
         choices: opts.map(x => ({ label: x.el, ok: x === w, greek: true, key: x.id, whom: `${x.el} (${x.tr}) — это «${x.ru}»` })),
         answer: `${w.el} — ${w.ru}`, accept: synEls(w), greek: w.tr, html: wordFb(w, e),
       };

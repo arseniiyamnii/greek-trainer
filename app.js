@@ -34,13 +34,15 @@ function save(key, val) {
   try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
 }
 
-const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true, toastSec: 5, cheerEvery: 5, cheerGap: 60, ringShrink: 5, ringGrow: 3 }, load('gt.settings', {}));
+const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, sayEx: true, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true, toastSec: 5, cheerEvery: 5, cheerGap: 60, ringShrink: 5, ringGrow: 3 }, load('gt.settings', {}));
 const stats = load('gt.stats', {});
 const items = load('gt.items', {});
 const modeOpts = load('gt.opts', {});
 const modeSettings = load('gt.modeSettings', {});
 let activeMode = null;
 const cfg = () => ({ ...settings, ...(activeMode ? modeSettings[activeMode] || {} : {}) });
+const EX_MODES = ['fwMean', 'fwGreek', 'fwListen', 'spWords'];
+const voiced = (q, v) => (q?.exVoice && !cfg().sayEx && Array.isArray(v) ? v[0] : v);
 
 let voices = [];
 function refreshVoices() {
@@ -1295,7 +1297,7 @@ function renderQuestion() {
     card.innerHTML = listen ? `<div class="listen">🎧</div>${playButtons()}` : q.prompt + (q.say ? playButtons() : '');
     ans.innerHTML = greekInput(listen ? 'напиши услышанное слово' : 'напиши по-гречески');
     bindGreekInput(v => { const m = typedMatch(v, q.accept); q.accentWarn = m.ok && !m.acc; grade(m.ok, m.ok ? '' : v); });
-    if (cfg().autoplay && q.say) setTimeout(() => { if (session?.q === q && !session.answered) speak(q.say); }, 250);
+    if (cfg().autoplay && q.say) setTimeout(() => { if (session?.q === q && !session.answered) speak(voiced(q, q.say)); }, 250);
     return;
   }
   const read = mode.kind === 'input' && session.opts.dir === 'read';
@@ -1315,7 +1317,7 @@ function renderQuestion() {
     card.innerHTML = listen ? `<div class="listen">🎧</div>${playButtons()}` : q.prompt + (q.say ? playButtons() : '');
     ans.innerHTML = `<div class="choices ${q.grid || ''} ${q.multi ? 'multi' : ''}">${q.choices.map((c, i) => `<button data-choice="${i}" class="${c.greek ? 'greek' : ''}">${esc(c.label)}</button>`).join('')}</div>${q.multi ? '<button class="wide" data-act="checkMulti">Проверить</button>' : ''}<button class="wide ghost2 idk" data-act="idk">🤷 Не знаю</button>`;
   }
-  if ((listen || (mode.kind === 'choice' && q.say)) && cfg().autoplay) setTimeout(() => { if (session?.q === q && !session.answered) speak(q.say); }, 250);
+  if ((listen || (mode.kind === 'choice' && q.say)) && cfg().autoplay) setTimeout(() => { if (session?.q === q && !session.answered) speak(voiced(q, q.say)); }, 250);
 }
 
 let listening = false;
@@ -1421,7 +1423,7 @@ function showFeedback(ok, given, cheated = false) {
   }
   $('#nextBtn')?.focus({ preventScroll: true });
   $('#feedback').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  if (q.sayAfter || mode.kind === 'card' || mode.kind === 'speak' || (mode.kind === 'input' && !isListen())) speak(q.sayAfter || q.say);
+  if (q.sayAfter || mode.kind === 'card' || mode.kind === 'speak' || (mode.kind === 'input' && !isListen())) speak(voiced(q, q.sayAfter || q.say));
   if (ok === true && !cheated && cfg().autoNext) scheduleAutoNext();
 }
 
@@ -1466,7 +1468,7 @@ view.addEventListener('click', e => {
   if (!b || !session) return;
   const q = session.q;
   const act = b.dataset.act;
-  const what = session.answered ? q.sayAfter || q.say : q.say || q.sayAfter;
+  const what = voiced(q, session.answered ? q.sayAfter || q.say : q.say || q.sayAfter);
   if (act === 'play') speak(what);
   else if (act === 'slow') speak(what, 0.6);
   else if (act === 'next') nextQuestion();
@@ -1599,6 +1601,8 @@ function renderSettings(modeId) {
         <input type="range" id="rate" min="0.5" max="1.3" step="0.05" value="${c.rate}">
       </label>
       <label class="row"><input type="checkbox" id="autoplay" ${c.autoplay ? 'checked' : ''}> Проигрывать задание сразу${mark('autoplay')}</label>
+      ${!mode || EX_MODES.includes(mode.id) ? `<label class="row"><input type="checkbox" id="sayEx" ${c.sayEx ? 'checked' : ''}> В заданиях со словами озвучивать и пример${mark('sayEx')}</label>
+      <p class="hint">Выключи — будет звучать только само слово. Пример всё равно можно прослушать, нажав на него.</p>` : ''}
       <label>Пауза между сочетанием и словом: <b id="seqV">${c.seqPause.toFixed(1)} с</b>${mark('seqPause')}
         <input type="range" id="seq" min="0" max="3" step="0.1" value="${c.seqPause}">
       </label>
@@ -1665,6 +1669,7 @@ function renderSettings(modeId) {
   if (!mode) $('#voice').onchange = e => { settings.voice = e.target.value; save('gt.settings', settings); };
   $('#rate').oninput = e => { set('rate', +e.target.value); $('#rateV').textContent = (+e.target.value).toFixed(2); };
   $('#autoplay').onchange = e => set('autoplay', e.target.checked);
+  $('#sayEx')?.addEventListener('change', e => set('sayEx', e.target.checked));
   $('#seq').oninput = e => { set('seqPause', +e.target.value); $('#seqV').textContent = `${(+e.target.value).toFixed(1)} с`; };
   $('#delay').oninput = e => { set('autoNextDelay', +e.target.value); $('#delayV').textContent = `${(+e.target.value).toFixed(1)} с`; };
   $('#autoNext').onchange = e => set('autoNext', e.target.checked);
