@@ -358,3 +358,8 @@ table.typ td small { font-size: 11px; color: var(--muted); }
 .celebrate .rbadge { margin: 6px 0 2px; font-size: 14px; color: #b65bef; }
 .celebrate.rar-r .rbadge { color: #5b8def; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.anki-ans.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.anki-ans .a4 { border-color: #b65bef; background: linear-gradient(135deg, rgba(182,91,239,.16), rgba(255,196,0,.12)), var(--surface); }
+.anki-ans .a4 .cd { display: block; font-size: 18px; font-variant-numeric: tabular-nums; color: #b65bef; }
+.anki-stat { margin: 10px 2px; font-size: 14px; line-height: 1.5; color: var(--text, inherit); }
+.anki-stat .muted { color: var(--muted); font-size: 12px; }

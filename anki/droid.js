@@ -74,3 +74,14 @@ export async function modelCss(mid) {
   }
   return cssCache.get(mid);
 }
+
+export async function countNotes(search) {
+  return (await q('notes', { projection: ['_id'], selection: search })).length;
+}
+export const deckSearch = (names) => {
+  const one = (n) => `deck:"${n.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\*/g, '\\*').replace(/_/g, '\\_')}"`;
+  return names.length ? `(${names.map(one).join(' OR ')})` : '';
+};
+export async function isFreshReview(c) {
+  return (await countNotes(`nid:${c.nid} card:${+c.ord + 1} is:review -rated:1:1`)) > 0;
+}
