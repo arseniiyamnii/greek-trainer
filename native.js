@@ -5,6 +5,8 @@ export const speech = () => (isApp() ? plugins().Speech || null : null);
 export const canRecognize = () => !!speech()?.recognize;
 export const canNotify = () => isApp() && !!plugins().LocalNotifications;
 export const notifier = () => plugins().LocalNotifications;
+export const canWidget = () => isApp() && !!plugins().Widget;
+export const widgetUpdate = (data) => (canWidget() ? plugins().Widget.update({ data }).catch(() => {}) : Promise.resolve());
 
 export async function recognize(lang = 'el-GR') {
   const s = speech();

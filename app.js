@@ -3,7 +3,7 @@ import { LETTERS, DIGRAPHS, WORDS } from './data.js';
 import { VERSION } from './version.js';
 import { FW_MODES } from './fw.js';
 import { cheerRules, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists } from './cheer/cheer.js';
-import { canNotify, canRecognize, recognize, onListen, stopRecognize } from './native.js';
+import { canNotify, canRecognize, recognize, onListen, stopRecognize, canWidget, widgetUpdate } from './native.js';
 import { reschedule, notifyPrefs, notifyPermission, testNotify, notifyPack } from './notify/notify.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -693,6 +693,7 @@ function bumpDay() {
   save('gt.days', days);
   const hit = goals.filter(([, g]) => days[k] === g).map(([t]) => t);
   if (hit.length) setTimeout(progressChanged, 0);
+  else { clearTimeout(bumpDay.t); bumpDay.t = setTimeout(pushWidget, 3000); }
   return hit.length ? hit[hit.length - 1] : false;
 }
 function streak(key = 'fire') {
@@ -707,7 +708,18 @@ function ankiDone() {
   return ankiAccounts().filter(a => a.studiedAt && Date.now() - a.studiedAt < 7 * 864e5)
     .every(a => a.countsAt && dayKey(new Date(a.countsAt)) === today && a.counts && a.counts.new + a.counts.learn + a.counts.review === 0);
 }
+function pushWidget() {
+  if (!canWidget()) return;
+  const k = dayKey(), done = days[k] || 0;
+  const next = new Date(); next.setDate(next.getDate() + 1);
+  widgetUpdate({
+    day: k,
+    pwa: { done, goal: dayGoal(), goalNext: dayGoal(next) },
+    anki: ankiAccounts().map(a => ({ id: a.id, name: a.name, kind: a.kind, decks: a.decks || [], counts: a.counts || null, countsAt: a.countsAt || 0 })),
+  });
+}
 function progressChanged() {
+  pushWidget();
   if (!canNotify()) return;
   reschedule({ done: (days[dayKey()] || 0) >= dayGoal() && ankiDone() });
 }
@@ -1627,7 +1639,8 @@ function renderSettings(modeId) {
       <label class="row"><input type="checkbox" id="notifyOffer" ${notifyPrefs().offer ? 'checked' : ''}> Если всё сделано — всё равно предлагать ещё</label>
       <p class="hint">Не сделал норму дня (задания или карточки Anki) — напоминание с шуточными угрозами. Сделал — дружеский торг «ещё чуть-чуть». Тексты обновляются сами.</p>
       <button class="wide ghost2" id="notifyTest">🔔 Прислать пробное через 5 секунд</button>
-      <p class="hint" id="notifyMsg"></p>` : ''}`}
+      <p class="hint" id="notifyMsg"></p>` : ''}${canWidget() ? `<h2>Виджет</h2>
+      <p class="hint">Долгий тап на рабочем столе → Виджеты → «Учёба». В размере 1×1 это цветная иконка с числом — сколько ещё сделать сегодня (правильные ответы + карточки Anki). Цвет сам перетекает от зелёного к красному: ночью и утром зелёный, а к 23:50 всё должно быть сделано. Если растянуть вширь — покажет разбивку по греческому и каждому блоку Anki. AnkiDroid виджет проверяет сам раз в полчаса.</p>` : ''}`}
       ${mode ? `<button class="wide ghost2" id="resetMode">Вернуть общие настройки</button>
         <a class="wide btnlink" href="#/mode/${mode.id}">К упражнению</a>` : `<h2>Перенос между браузерами</h2>
       <p class="hint">Экспорт сохраняет файл со всем прогрессом и настройками. Импорт ничего не стирает: прогресс объединяется с текущим (по каждой карточке берётся лучший результат), дни стрика — тоже.</p>
