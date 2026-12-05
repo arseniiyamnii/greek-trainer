@@ -45,7 +45,8 @@ export async function notifyPermission(ask = false) {
 const SLOTS_KEY = 'gt.notify.slots';
 function slotMsg(slots, key, kind, list, at) {
   const old = slots[key];
-  if (old && list?.some((m) => m.title === old.title && m.body === old.body)) return old;
+  const cur = old && list?.find((m) => m.title === old.title && m.body === old.body);
+  if (cur) return cur;
   const m = pickMsg(kind === 'done' ? 'notifyDone' : 'notifyTodo', list, { at });
   if (m) slots[key] = m;
   return m;
@@ -70,7 +71,8 @@ async function run({ done }) {
   const p = pack || (await refreshPack()) || {};
   const now = Date.now();
   const list = [];
-  const slots = Object.fromEntries(Object.entries(load(SLOTS_KEY, {})).filter(([k]) => +k.split('|')[0] > now - 864e5));
+  const ver = `v${p.version || 0}`;
+  const slots = Object.fromEntries(Object.entries(load(SLOTS_KEY, {})).filter(([k]) => +k.split('|')[0] > now - 864e5 && k.split('|')[2] === ver));
   for (let d = 0; d < DAYS_AHEAD; d++) {
     prefs.times.forEach(([h, m], i) => {
       const at = new Date();
@@ -80,7 +82,7 @@ async function run({ done }) {
       const finished = d === 0 && done;
       if (finished && !prefs.offer) return;
       const kind = finished ? 'done' : 'todo';
-      const c = slotMsg(slots, `${at.getTime()}|${kind}`, kind, p[kind], at.getTime());
+      const c = slotMsg(slots, `${at.getTime()}|${kind}|${ver}`, kind, p[kind], at.getTime());
       if (!c) return;
       list.push({ id: BASE_ID + d * 10 + i, ...decorate(c), schedule: { at, allowWhileIdle: true } });
     });
