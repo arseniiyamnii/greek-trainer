@@ -34,7 +34,7 @@ function save(key, val) {
   try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
 }
 
-const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, sayEx: true, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true, toastSec: 5, cheerEvery: 5, cheerGap: 60, ringShrink: 5, ringGrow: 3 }, load('gt.settings', {}));
+const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, sayEx: true, tapNext: true, swipe: false, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true, toastSec: 5, cheerEvery: 5, cheerGap: 60, ringShrink: 5, ringGrow: 3 }, load('gt.settings', {}));
 const stats = load('gt.stats', {});
 const items = load('gt.items', {});
 const modeOpts = load('gt.opts', {});
@@ -954,8 +954,11 @@ function renderMode(mode) {
   const restored = parked && parked.mode === mode && parked.q && !parked.done ? parked : null;
   parked = null;
   session = restored || { mode, opts: optsFor(mode), ok: 0, total: 0, count: 0, ring: newRing(), ringSize: RING_SIZE, wrongRun: 0, rightRun: 0, slot: 0, seen: {}, q: null, done: false, answered: false };
+  const foldable = (mode.options || []).length || mode.extra;
+  const folded = !!load('gt.optsFold', {})[mode.id];
   view.innerHTML = `
-    <div class="opts">${(mode.options || []).map(op => `
+    ${foldable ? `<button class="optsToggle ${folded ? 'folded' : ''}" id="optsToggle" aria-expanded="${!folded}"><span>⚙️ Темы и настройки</span><small id="optsSum"></small><b>${folded ? '▸' : '▾'}</b></button>` : ''}
+    <div class="opts" ${folded ? 'hidden' : ''}>${(mode.options || []).map(op => `
       <div class="seg" data-key="${op.key}" ${op.multi ? 'data-multi="1"' : ''}>${op.values.map(([v, l]) => `<button data-v="${v}">${l}</button>`).join('')}</div>`).join('')}
       <div id="extra"></div>
     </div>
@@ -992,6 +995,17 @@ function renderMode(mode) {
       nextQuestion();
     });
   });
+  $('#optsToggle')?.addEventListener('click', () => {
+    const f = load('gt.optsFold', {});
+    const now = !f[mode.id];
+    if (now) f[mode.id] = true; else delete f[mode.id];
+    save('gt.optsFold', f);
+    const t = $('#optsToggle');
+    t.classList.toggle('folded', now);
+    t.setAttribute('aria-expanded', String(!now));
+    $('b', t).textContent = now ? '▸' : '▾';
+    $('.opts', view).hidden = now;
+  });
   renderExtra();
   $('#cheat')?.addEventListener('toggle', e => { if (e.target.open && !session.done) { session.cheated = true; updateScore(); } });
   syncSegs();
@@ -1027,6 +1041,8 @@ function syncSegs() {
       ? (o[k] === 'all' ? b.dataset.v === 'all' : b.dataset.v !== 'all' && (o[`${k}Sel`] || []).includes(b.dataset.v))
       : o[k] === b.dataset.v));
   });
+  const sum = $('#optsSum');
+  if (sum) sum.textContent = [...view.querySelectorAll('.seg')].map(seg => [...seg.querySelectorAll('button.on')].map(b => b.textContent.trim()).join(', ')).filter(Boolean).join(' · ');
 }
 
 function markAlsoWrong(key) {
@@ -1412,7 +1428,8 @@ function showFeedback(ok, given, cheated = false) {
     if (cm) cm.hidden = true;
     ans.querySelectorAll('[data-choice]').forEach(b => {
       const c = q.choices[+b.dataset.choice];
-      b.disabled = true;
+      b.classList.add('locked');
+      b.setAttribute('aria-disabled', 'true');
       if (c.ok) b.classList.add('right');
     });
   } else if (ok !== null) {
@@ -1494,6 +1511,8 @@ view.addEventListener('click', e => {
     b.hidden = true;
     grade(ok, ok ? '' : q.choices.filter((c, i) => sel[i]).map(c => c.label).join(', ') || '—');
     for (const c of wrongPicked) if (c.key !== undefined && c.key !== q.key) markAlsoWrong(c.key);
+  } else if (b.dataset.choice !== undefined && b.classList.contains('locked')) {
+    if (session.done && cfg().tapNext && $('#nextBtn')) nextQuestion();
   } else if (b.dataset.choice !== undefined && !session.done && q.multi) {
     b.classList.toggle('sel');
   } else if (b.dataset.choice !== undefined && !session.done) {
@@ -1504,6 +1523,27 @@ view.addEventListener('click', e => {
     if (!c.ok && c.key !== undefined && c.key !== q.key) markAlsoWrong(c.key);
   }
 });
+
+let swipeStart = null;
+document.addEventListener('touchstart', e => {
+  swipeStart = null;
+  if (e.touches.length !== 1 || !session || route().name !== 'mode' || !cfg().swipe) return;
+  const t = e.touches[0];
+  if (t.clientX < 30 || t.clientX > innerWidth - 30) return;
+  if (e.target.closest('.opts, input, textarea, select, .seg, details, .optsToggle')) return;
+  swipeStart = { x: t.clientX, y: t.clientY, at: Date.now() };
+}, { passive: true });
+document.addEventListener('touchend', e => {
+  const s0 = swipeStart;
+  swipeStart = null;
+  if (!s0 || !session || route().name !== 'mode') return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - s0.x, dy = t.clientY - s0.y;
+  if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6 || Date.now() - s0.at > 900) return;
+  if (session.done) { if ($('#nextBtn')) nextQuestion(); return; }
+  const btn = view.querySelector('#answer [data-act=idk]:not([hidden]), #answer [data-act=reveal]:not([hidden])');
+  if (btn) btn.click();
+}, { passive: true });
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && session?.done && route().name === 'mode' && document.activeElement?.id !== 'inp') {
@@ -1607,6 +1647,9 @@ function renderSettings(modeId) {
         <input type="range" id="seq" min="0" max="3" step="0.1" value="${c.seqPause}">
       </label>
       <label class="row"><input type="checkbox" id="autoNext" ${c.autoNext ? 'checked' : ''}> Сразу дальше после правильного ответа${mark('autoNext')}</label>
+      <label class="row"><input type="checkbox" id="tapNext" ${c.tapNext ? 'checked' : ''}> Повторный тап по любому варианту ответа = «Дальше»${mark('tapNext')}</label>
+      <label class="row"><input type="checkbox" id="swipe" ${c.swipe ? 'checked' : ''}> Свайп влево/вправо: до ответа — «Не знаю», после — «Дальше»${mark('swipe')}</label>
+      <p class="hint">Для управления одним пальцем. Свайп от самого края экрана не считается — там системный жест «назад».</p>
       <label class="row"><input type="checkbox" id="waitSpeech" ${c.waitSpeech ? 'checked' : ''}> Не переключать, пока идёт озвучка${mark('waitSpeech')}</label>
       <label class="row"><input type="checkbox" id="varyRepeat" ${c.varyRepeat ? 'checked' : ''}> Новый пример при повторе ошибки${mark('varyRepeat')}</label>
       <p class="hint">Ошибка встаёт в круг из ${RING_SIZE} заданий и повторяется каждые ${RING_SIZE} вопросов, пока не ответишь правильно ${RING_HITS} раза подряд. Если галочка снята — повторяется та же фраза; если стоит — то же слово в другом примере (где примеры есть).</p>
@@ -1673,6 +1716,8 @@ function renderSettings(modeId) {
   $('#seq').oninput = e => { set('seqPause', +e.target.value); $('#seqV').textContent = `${(+e.target.value).toFixed(1)} с`; };
   $('#delay').oninput = e => { set('autoNextDelay', +e.target.value); $('#delayV').textContent = `${(+e.target.value).toFixed(1)} с`; };
   $('#autoNext').onchange = e => set('autoNext', e.target.checked);
+  $('#tapNext').onchange = e => set('tapNext', e.target.checked);
+  $('#swipe').onchange = e => set('swipe', e.target.checked);
   $('#waitSpeech').onchange = e => set('waitSpeech', e.target.checked);
   $('#varyRepeat').onchange = e => set('varyRepeat', e.target.checked);
   $('#cheer').onchange = e => set('cheer', e.target.checked);

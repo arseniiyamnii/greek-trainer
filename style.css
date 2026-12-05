@@ -127,6 +127,12 @@ section:first-child h2 { margin-top: 4px; }
 .choices button.right { background: var(--ok-soft); border-color: var(--ok); }
 .choices button.wrong { background: var(--bad-soft); border-color: var(--bad); }
 .choices button:disabled { color: inherit; opacity: 1; }
+.choices button.locked { cursor: pointer; }
+.optsToggle { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0 0 8px; padding: 8px 12px; background: transparent; border: 1px solid var(--line, #8884); border-radius: 10px; color: inherit; font: inherit; text-align: left; }
+.optsToggle span { white-space: nowrap; }
+.optsToggle small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .65; }
+.optsToggle:not(.folded) small { visibility: hidden; }
+.opts[hidden] { display: none; }
 
 .fb {
   margin-top: 12px; padding: 16px; border-radius: var(--radius);
