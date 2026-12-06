@@ -1569,21 +1569,32 @@ async function offlineStatus() {
 
 const fmtGap = s => (s === 0 ? 'без ограничения' : `раз в ${s < 60 ? `${s} с` : `${Math.floor(s / 60)} мин${s % 60 ? ` ${s % 60} с` : ''}`}`);
 
-const IO_KEYS = ['gt.settings', 'gt.modeSettings', 'gt.opts', 'gt.stats', 'gt.items', 'gt.days', 'gt.cheer', 'gt.usedMsg', 'gt.progHist'];
+const IO_KEYS = ['gt.settings', 'gt.modeSettings', 'gt.opts', 'gt.stats', 'gt.items', 'gt.days', 'gt.cheer', 'gt.usedMsg', 'gt.progHist', 'gt.msgSeen', 'gt.optsFold'];
 function snapshot() {
   const data = {};
   for (const k of IO_KEYS) { const v = load(k, null); if (v !== null) data[k] = v; }
   return data;
 }
-function exportData() {
+async function exportData() {
   const payload = { app: 'greek-trainer', version: VERSION.n, exported: new Date().toISOString(), data: snapshot() };
-  const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+  const json = JSON.stringify(payload);
+  const name = `greek-trainer-${dayKey()}.json`;
+  const native = globalThis.Capacitor?.isNativePlatform?.() && globalThis.Capacitor.Plugins?.Content?.saveFile;
+  if (native) {
+    const bytes = new TextEncoder().encode(json);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const r = await globalThis.Capacitor.Plugins.Content.saveFile({ name, mime: 'application/json', data: btoa(bin) });
+    return r?.saved ? 'app' : 'cancel';
+  }
+  const blob = new Blob([json], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `greek-trainer-${dayKey()}.json`;
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  return 'web';
 }
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
 const maxMerge = (a, b) => {
@@ -1612,6 +1623,12 @@ function importData(text, overrideSettings) {
   for (const k of ['gt.items', 'gt.stats', 'gt.days', 'gt.progHist']) if (inc[k]) next[k] = maxMerge(cur[k], inc[k]);
   for (const k of ['gt.settings', 'gt.modeSettings', 'gt.opts']) if (inc[k]) next[k] = fillMerge(cur[k], inc[k], overrideSettings);
   if (inc['gt.cheer']) next['gt.cheer'] = { ...inc['gt.cheer'], ...(cur['gt.cheer'] || {}), run: Math.max(cur['gt.cheer']?.run || 0, inc['gt.cheer'].run || 0) };
+  if (isObj(inc['gt.msgSeen'])) {
+    const m = { ...(cur['gt.msgSeen'] || {}) };
+    for (const [k, v] of Object.entries(inc['gt.msgSeen'])) { const o = m[k]; m[k] = o ? [Math.max(o[0], v[0]), Math.max(o[1], v[1])] : v; }
+    next['gt.msgSeen'] = m;
+  }
+  if (inc['gt.optsFold']) next['gt.optsFold'] = { ...inc['gt.optsFold'], ...(cur['gt.optsFold'] || {}) };
   if (inc['gt.usedMsg'] && !cur['gt.usedMsg']) next['gt.usedMsg'] = inc['gt.usedMsg'];
   for (const [k, v] of Object.entries(next)) save(k, v);
 }
@@ -1813,7 +1830,12 @@ function renderSettings(modeId) {
     $('#resetMode').onclick = () => { delete modeSettings[mode.id]; save('gt.modeSettings', modeSettings); renderSettings(mode.id); };
   } else {
     const msg = $('#ioMsg');
-    $('#exportBtn').onclick = () => { exportData(); msg.textContent = '✅ Файл сохранён в «Загрузки». Перенеси его на другое устройство и нажми там «Импорт».'; };
+    $('#exportBtn').onclick = async () => {
+      try {
+        const r = await exportData();
+        msg.textContent = r === 'cancel' ? 'Сохранение отменено.' : r === 'app' ? '✅ Файл сохранён туда, куда ты выбрал. Перенеси его на другое устройство и нажми там «Импорт».' : '✅ Файл сохранён в «Загрузки». Перенеси его на другое устройство и нажми там «Импорт».';
+      } catch (err) { msg.textContent = `✗ Не получилось сохранить: ${err.message}`; }
+    };
     $('#importBtn').onclick = () => $('#importFile').click();
     $('#importFile').onchange = async e => {
       const f = e.target.files[0];
