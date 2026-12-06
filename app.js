@@ -2,7 +2,7 @@ import * as G from './greek.js';
 import { LETTERS, DIGRAPHS, WORDS } from './data.js';
 import { VERSION } from './version.js';
 import { FW_MODES } from './fw.js';
-import { cheerRules, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists, readMs } from './cheer/cheer.js';
+import { cheerRules, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists, readMs, seenInfo, rarityOf, RARITY, pack as cheerPack } from './cheer/cheer.js';
 import { canNotify, canRecognize, recognize, onListen, stopRecognize, canWidget, widgetUpdate } from './native.js';
 import { reschedule, notifyPrefs, notifyPermission, testNotify, notifyPack } from './notify/notify.js';
 
@@ -34,7 +34,7 @@ function save(key, val) {
   try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
 }
 
-const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, sayEx: true, tapNext: true, swipe: false, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true, toastMul: 1, cheerEvery: 5, cheerGap: 60, ringShrink: 5, ringGrow: 3 }, load('gt.settings', {}));
+const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, sayEx: true, tapNext: true, swipe: false, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true, toastMul: 1, toastFreq: 1, cheerEvery: 5, cheerGap: 60, ringShrink: 5, ringGrow: 3 }, load('gt.settings', {}));
 const stats = load('gt.stats', {});
 const items = load('gt.items', {});
 const modeOpts = load('gt.opts', {});
@@ -864,6 +864,7 @@ function route() {
   if ((h[0] === 'mode' || h[0] === 'ref') && MODES.some(m => m.id === h[1])) return { name: h[0], id: h[1] };
   if (h[0] === 'settings') return { name: 'settings', id: MODES.some(m => m.id === h[1]) ? h[1] : null };
   if (h[0] === 'hub') return { name: 'hub' };
+  if (h[0] === 'hall') return { name: 'hall' };
   if (h[0] === 'anki') return { name: 'anki', parts: h.slice(1) };
   return { name: 'home' };
 }
@@ -888,6 +889,7 @@ function render() {
   else if (r.name === 'anki') renderAnkiRoute(r.parts);
   else if (r.name === 'ref') renderRef(MODES.find(m => m.id === r.id));
   else if (r.name === 'settings') renderSettings(r.id);
+  else if (r.name === 'hall') renderHall();
   else renderHome();
   window.scrollTo(0, 0);
 }
@@ -1617,9 +1619,47 @@ function importData(text, overrideSettings) {
 function collectionHtml() {
   const st = msgStats([...allLists(), ...allLists(notifyPack())]);
   const row = (k, label) => (st[k] ? `${label}: <b>${st[k].seen} из ${st[k].total}</b>` : '');
-  return `<p class="hint collection">Коллекция фраз: ${[row('c', 'обычные'), row('r', '✨ редкие'), row('e', '💎 легендарные')].filter(Boolean).join(' · ')}<br>Обычные крутятся постоянно, редкие выпадают раз в пару дней, легендарные — раз в одну-две недели.</p>`;
+  return `<p class="hint collection">Коллекция фраз: ${[row('c', 'обычные'), row('r', '✨ редкие'), row('e', '💎 легендарные')].filter(Boolean).join(' · ')}<br>Обычные крутятся постоянно, редкие выпадают раз в пару дней, легендарные — раз в одну-две недели.</p><a class="wide btnlink" href="#/hall">🏛 Зал фраз</a>`;
 }
 
+function renderHall() {
+  title.textContent = 'Зал фраз';
+  const cp = cheerPack() || {}, np = notifyPack() || {};
+  const groups = [
+    ['🎉 Похвала за ответ', cp.praise],
+    ['🤗 Поддержка после ошибки', cp.comfort],
+    ['🏆 Серии подряд', [...(cp.streak || []), ...(cp.streakAny || []), ...Object.values(cp.streakN || {}).flat()]],
+    ['🔥 Стрик дня', cp.celebrate],
+    ['🗂 Колода Anki пройдена', cp.deckDone],
+    ['🔔 Напоминания: норма не сделана', np.todo],
+    ['🔔 Напоминания: всё сделано', np.done],
+  ].filter(([, l]) => l?.length);
+  const ORDER = { e: 0, r: 1, c: 2 };
+  const text = m => {
+    if (typeof m === 'string') return `<b>${esc(m.replaceAll('{n}', 'N'))}</b>`;
+    const head = m.title ? `<b>${esc(m.icon ? `${m.icon} ${m.title}` : m.title)}</b>` : '';
+    const gr = m.gr ? `<b class="greek">${esc(m.gr)}</b>${m.tr ? ` <em>«${esc(m.tr)}»</em>` : ''}` : '';
+    const ru = m.ru ? `<span>${esc(m.ru.replaceAll('{n}', 'N'))}</span>` : '';
+    const body = m.body ? `<span>${esc(m.body)}</span>` : '';
+    return [head, gr, m.gr ? ru : ru && !head ? `<b>${esc(m.ru.replaceAll('{n}', 'N'))}</b>` : ru, body].filter(Boolean).join('<br>');
+  };
+  const total = { c: [0, 0], r: [0, 0], e: [0, 0] };
+  const html = groups.map(([name, list]) => {
+    const items = list.map(m => ({ m, t: rarityOf(m), s: seenInfo(m) }));
+    const got = items.filter(x => x.s).sort((a, b) => ORDER[a.t] - ORDER[b.t] || b.s[1] - a.s[1]);
+    const left = { c: 0, r: 0, e: 0 };
+    for (const x of items) { total[x.t][1]++; if (x.s) total[x.t][0]++; else left[x.t]++; }
+    const locked = [['c', 'обычных'], ['r', '✨ редких'], ['e', '💎 легендарных']].filter(([k]) => left[k]).map(([k, l]) => `${left[k]} ${l}`).join(' · ');
+    return `<section class="hall"><h2>${name} <small>${got.length} из ${items.length}</small></h2>
+      ${got.map(x => `<div class="hitem rar-${x.t}">${x.t !== 'c' ? `<i class="rbadge">${RARITY[x.t].badge}</i>` : ''}${text(x.m)}<small>×${x.s[1]} · последний раз ${new Date(x.s[0]).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}</small></div>`).join('') || '<p class="hint">Пока ни одной.</p>'}
+      ${locked ? `<div class="hitem locked">🔒 Ещё не выпадали: ${locked}</div>` : ''}
+    </section>`;
+  }).join('');
+  const sum = [['c', 'обычные'], ['r', '✨ редкие'], ['e', '💎 легендарные']].map(([k, l]) => `${l} ${total[k][0]}/${total[k][1]}`).join(' · ');
+  view.innerHTML = `<p class="hint">Здесь только те фразы, что уже выпадали. Остальные скрыты, пока не встретишь их сам. ${sum}</p>${html}`;
+}
+
+const freqLabel = v => (+v ? `×${(+v).toFixed(1).replace('.', ',')}` : 'выключен');
 function toastMulLabel(m) {
   const ex = readMs(['Μπράβο! Συνέχισε έτσι', '«Браво! Продолжай в том же духе»'], m) / 1000;
   return `×${(+m).toFixed(1).replace('.', ',')} · пример ~${ex.toFixed(1).replace('.', ',')} с`;
@@ -1677,6 +1717,10 @@ function renderSettings(modeId) {
         <input type="range" id="toastMul" min="0.5" max="3" step="0.1" value="${c.toastMul}">
       </label>
       <p class="hint">Время зависит от длины текста: считаются буквы и слова, греческие — вдвое медленнее русских (как читает изучающий язык). Ползунок только ускоряет или замедляет: ×1 — обычный темп, ×2 — вдвое дольше.</p>
+      <label>Учёт редкости: <b id="toastFreqV">${freqLabel(c.toastFreq)}</b>${mark('toastFreq')}
+        <input type="range" id="toastFreq" min="0" max="2" step="0.1" value="${c.toastFreq}">
+      </label>
+      <p class="hint">Привычные фразы, которые видел уже много раз, пролетают быстрее (до −35%), новые и редкие держатся дольше: впервые +25%, ✨ редкая ×1,3, 💎 легендарная ×1,6. 0 — не учитывать. Нажатие на табличку всегда закрывает её сразу.</p>
       ${mode ? '' : `<button class="wide ghost2" id="testCeleb">🎉 Показать праздник стрика</button>${collectionHtml()}`}
       <label>Задержка перед следующим (считается от ответа): <b id="delayV">${c.autoNextDelay.toFixed(1)} с</b>${mark('autoNextDelay')}
         <input type="range" id="delay" min="0" max="5" step="0.1" value="${c.autoNextDelay}">
@@ -1730,6 +1774,7 @@ function renderSettings(modeId) {
   $('#ringGrow').oninput = e => { set('ringGrow', +e.target.value); $('#ringGrowV').textContent = ringText(+e.target.value, 'правильного', 'правильных'); };
   $('#cheerEvery').oninput = e => { set('cheerEvery', +e.target.value); $('#cheerEveryV').textContent = e.target.value; cheerState.next = 0; };
   $('#cheerGap').oninput = e => { set('cheerGap', +e.target.value); $('#cheerGapV').textContent = fmtGap(+e.target.value); };
+  $('#toastFreq').oninput = e => { set('toastFreq', +e.target.value); $('#toastFreqV').textContent = freqLabel(+e.target.value); };
   $('#toastMul').oninput = e => { set('toastMul', +e.target.value); $('#toastV').textContent = toastMulLabel(+e.target.value); };
   if (!mode) $('#testCeleb').onclick = () => celebrate(true);
   if (!mode) {

@@ -35,7 +35,7 @@ setInterval(() => { if (document.visibilityState === 'visible') refreshPack(); }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshPack(); });
 
 export function settings() {
-  return Object.assign({ cheer: true, cheerSound: true, toastMul: 1, cheerEvery: 5, cheerGap: 60 }, load('gt.settings', {}));
+  return Object.assign({ cheer: true, cheerSound: true, toastMul: 1, toastFreq: 1, cheerEvery: 5, cheerGap: 60 }, load('gt.settings', {}));
 }
 
 export const RARITY = {
@@ -50,6 +50,7 @@ const rarities = () => {
 };
 export const rarityOf = (m) => (m && typeof m === 'object' && RARITY[m.r] ? m.r : 'c');
 export const msgKey = (m) => {
+  if (m?._k) return m._k;
   const t = typeof m === 'string' ? m : [m?.title, m?.body, m?.gr, m?.ru].filter(Boolean).join('|');
   let h = 5381;
   for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
@@ -88,6 +89,15 @@ export function pickMsg(id, list, { at = Date.now(), commit = true } = {}) {
   }
   return x.m;
 }
+export const seenCount = (m) => seen[msgKey(m)]?.[1] || 0;
+export const seenInfo = (m) => seen[msgKey(m)] || null;
+const RAR_MUL = { c: 1, r: 1.3, e: 1.6 };
+export function freqMul(m, strength = 1) {
+  const n = seenCount(m);
+  const fam = n <= 1 ? 1.25 : Math.max(0.65, 1.25 - 0.1 * (n - 1));
+  const raw = RAR_MUL[rarityOf(m)] * fam;
+  return Math.max(0.3, 1 + (+strength || 0) * (raw - 1));
+}
 export function msgStats(lists) {
   const all = new Map();
   for (const l of lists) for (const m of l || []) all.set(msgKey(m), rarityOf(m));
@@ -115,7 +125,7 @@ export function streakMsg(run) {
   const own = p.streakN?.[run];
   const wrap = (m) => (typeof m === 'string' ? { ru: m } : m);
   if (own?.length && Math.random() < 0.75) return wrap(pickMsg(`n${run}`, own));
-  if (p.streakAny?.length && Math.random() < 0.5) { const m = wrap(pickMsg('nany', p.streakAny)); return { ...m, ru: m.ru.replaceAll('{n}', run) }; }
+  if (p.streakAny?.length && Math.random() < 0.5) { const m = wrap(pickMsg('nany', p.streakAny)); return { ...m, ru: m.ru.replaceAll('{n}', run), _k: msgKey(m) }; }
   return pickMsg('streak', p.streak) || { ru: `${run} подряд! 🏆` };
 }
 
@@ -174,7 +184,7 @@ export function toast(ok, run, big, cfg = settings()) {
   t.addEventListener('click', () => t.remove());
   document.body.appendChild(t);
   requestAnimationFrame(() => t.classList.add('show'));
-  setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); }, readMs(c.gr ? [c.gr, c.tr, sub, b] : [c.ru, sub, b], cfg.toastMul));
+  setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); }, readMs(c.gr ? [c.gr, c.tr, sub, b] : [c.ru, sub, b], cfg.toastMul * freqMul(c, cfg.toastFreq ?? 1)));
   if (cfg.cheerSound) (big ? bigFanfare : ok ? fanfare : soft)();
   return true;
 }
@@ -193,7 +203,7 @@ export function celebrateCard(c, { num, numLabel, small, cfg = settings(), sound
   el.addEventListener('click', () => el.remove());
   document.body.appendChild(el);
   requestAnimationFrame(() => el.classList.add('show'));
-  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 500); }, readMs([c.title, c.gr, c.tr, numLabel, small], cfg.toastMul, { base: 3000, min: 5000, max: 30000 }));
+  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 500); }, readMs([c.title, c.gr, c.tr, numLabel, small], cfg.toastMul * freqMul(c, cfg.toastFreq ?? 1), { base: 3000, min: 5000, max: 30000 }));
   if (sound) bigFanfare();
 }
 export const pickCelebrate = (kind = 'celebrate') => pickMsg(kind, current?.[kind]);
