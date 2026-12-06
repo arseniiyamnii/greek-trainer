@@ -35,7 +35,7 @@ setInterval(() => { if (document.visibilityState === 'visible') refreshPack(); }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshPack(); });
 
 export function settings() {
-  return Object.assign({ cheer: true, cheerSound: true, toastSec: 5, cheerEvery: 5, cheerGap: 60 }, load('gt.settings', {}));
+  return Object.assign({ cheer: true, cheerSound: true, toastMul: 1, cheerEvery: 5, cheerGap: 60 }, load('gt.settings', {}));
 }
 
 export const RARITY = {
@@ -144,6 +144,21 @@ export const soft = () => tones([[392, 0, 0.22], [523, 0.18, 0.4]], 'sine', 0.14
 
 const plural = (n, a, b, c) => (n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? b : c);
 
+const GREEK = /[\u0370-\u03FF\u1F00-\u1FFF]/;
+const RATE = { ru: { ch: 67, w: 300 }, gr: { ch: 140, w: 600 } };
+export function readMs(texts, mul = 1, { base = 1500, min = 3000, max = 20000 } = {}) {
+  let t = 0;
+  for (const text of texts.filter(Boolean)) {
+    for (const w of String(text).split(/\s+/)) {
+      const letters = [...w].filter((ch) => /[\p{L}\p{N}]/u.test(ch));
+      if (!letters.length) continue;
+      const r = letters.some((ch) => GREEK.test(ch)) ? RATE.gr : RATE.ru;
+      t += (letters.length * r.ch + r.w) / 2;
+    }
+  }
+  return Math.round(Math.min(max, Math.max(min, base + t)) * (+mul || 1));
+}
+
 export function toast(ok, run, big, cfg = settings()) {
   const p = current || {};
   const c = big ? streakMsg(run) : ok ? pickMsg('praise', p.praise) : pickMsg('comfort', p.comfort);
@@ -159,7 +174,7 @@ export function toast(ok, run, big, cfg = settings()) {
   t.addEventListener('click', () => t.remove());
   document.body.appendChild(t);
   requestAnimationFrame(() => t.classList.add('show'));
-  setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); }, cfg.toastSec * 1000);
+  setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); }, readMs(c.gr ? [c.gr, c.tr, sub, b] : [c.ru, sub, b], cfg.toastMul));
   if (cfg.cheerSound) (big ? bigFanfare : ok ? fanfare : soft)();
   return true;
 }
@@ -178,7 +193,7 @@ export function celebrateCard(c, { num, numLabel, small, cfg = settings(), sound
   el.addEventListener('click', () => el.remove());
   document.body.appendChild(el);
   requestAnimationFrame(() => el.classList.add('show'));
-  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 500); }, cfg.toastSec * 2000);
+  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 500); }, readMs([c.title, c.gr, c.tr, numLabel, small], cfg.toastMul, { base: 3000, min: 5000, max: 30000 }));
   if (sound) bigFanfare();
 }
 export const pickCelebrate = (kind = 'celebrate') => pickMsg(kind, current?.[kind]);

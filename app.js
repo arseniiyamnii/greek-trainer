@@ -2,7 +2,7 @@ import * as G from './greek.js';
 import { LETTERS, DIGRAPHS, WORDS } from './data.js';
 import { VERSION } from './version.js';
 import { FW_MODES } from './fw.js';
-import { cheerRules, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists } from './cheer/cheer.js';
+import { cheerRules, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists, readMs } from './cheer/cheer.js';
 import { canNotify, canRecognize, recognize, onListen, stopRecognize, canWidget, widgetUpdate } from './native.js';
 import { reschedule, notifyPrefs, notifyPermission, testNotify, notifyPack } from './notify/notify.js';
 
@@ -34,7 +34,7 @@ function save(key, val) {
   try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
 }
 
-const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, sayEx: true, tapNext: true, swipe: false, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true, toastSec: 5, cheerEvery: 5, cheerGap: 60, ringShrink: 5, ringGrow: 3 }, load('gt.settings', {}));
+const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, sayEx: true, tapNext: true, swipe: false, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true, toastMul: 1, cheerEvery: 5, cheerGap: 60, ringShrink: 5, ringGrow: 3 }, load('gt.settings', {}));
 const stats = load('gt.stats', {});
 const items = load('gt.items', {});
 const modeOpts = load('gt.opts', {});
@@ -1620,6 +1620,10 @@ function collectionHtml() {
   return `<p class="hint collection">Коллекция фраз: ${[row('c', 'обычные'), row('r', '✨ редкие'), row('e', '💎 легендарные')].filter(Boolean).join(' · ')}<br>Обычные крутятся постоянно, редкие выпадают раз в пару дней, легендарные — раз в одну-две недели.</p>`;
 }
 
+function toastMulLabel(m) {
+  const ex = readMs(['Μπράβο! Συνέχισε έτσι', '«Браво! Продолжай в том же духе»'], m) / 1000;
+  return `×${(+m).toFixed(1).replace('.', ',')} · пример ~${ex.toFixed(1).replace('.', ',')} с`;
+}
 function renderSettings(modeId) {
   const mode = MODES.find(m => m.id === modeId);
   title.textContent = mode ? `Настройки: ${mode.title}` : 'Общие настройки';
@@ -1669,9 +1673,10 @@ function renderSettings(modeId) {
       </label>
       <p class="hint">Таблички за серию правильных подряд (5, 10, 15…) показываются всегда.</p>
       <label class="row"><input type="checkbox" id="cheerSound" ${c.cheerSound ? 'checked' : ''}> Звуки и фанфары${mark('cheerSound')}</label>
-      <label>Сколько держатся таблички: <b id="toastV">${c.toastSec} с</b>${mark('toastSec')}
-        <input type="range" id="toastSec" min="1" max="15" step="1" value="${c.toastSec}">
+      <label>Сколько держатся таблички: <b id="toastV">${toastMulLabel(c.toastMul)}</b>${mark('toastMul')}
+        <input type="range" id="toastMul" min="0.5" max="3" step="0.1" value="${c.toastMul}">
       </label>
+      <p class="hint">Время зависит от длины текста: считаются буквы и слова, греческие — вдвое медленнее русских (как читает изучающий язык). Ползунок только ускоряет или замедляет: ×1 — обычный темп, ×2 — вдвое дольше.</p>
       ${mode ? '' : `<button class="wide ghost2" id="testCeleb">🎉 Показать праздник стрика</button>${collectionHtml()}`}
       <label>Задержка перед следующим (считается от ответа): <b id="delayV">${c.autoNextDelay.toFixed(1)} с</b>${mark('autoNextDelay')}
         <input type="range" id="delay" min="0" max="5" step="0.1" value="${c.autoNextDelay}">
@@ -1725,7 +1730,7 @@ function renderSettings(modeId) {
   $('#ringGrow').oninput = e => { set('ringGrow', +e.target.value); $('#ringGrowV').textContent = ringText(+e.target.value, 'правильного', 'правильных'); };
   $('#cheerEvery').oninput = e => { set('cheerEvery', +e.target.value); $('#cheerEveryV').textContent = e.target.value; cheerState.next = 0; };
   $('#cheerGap').oninput = e => { set('cheerGap', +e.target.value); $('#cheerGapV').textContent = fmtGap(+e.target.value); };
-  $('#toastSec').oninput = e => { set('toastSec', +e.target.value); $('#toastV').textContent = `${e.target.value} с`; };
+  $('#toastMul').oninput = e => { set('toastMul', +e.target.value); $('#toastV').textContent = toastMulLabel(+e.target.value); };
   if (!mode) $('#testCeleb').onclick = () => celebrate(true);
   if (!mode) {
     const nmsg = t => { const m = $('#notifyMsg'); if (m) m.textContent = t; };
