@@ -1448,10 +1448,13 @@ function showFeedback(ok, given, cheated = false) {
 
 function renderRef(mode) {
   title.textContent = `Словарь: ${mode.title}`;
-  const ref = mode.ref(optsFor(mode));
+  const full = !!load('gt.refFull', false);
+  const ref = mode.ref(optsFor(mode), full);
   if (ref.html) {
-    view.innerHTML = `<p class="hint">Нажми на строку или слово, чтобы послушать.</p>${ref.html}
+    const tog = ref.partial ? `<label class="row reftog"><input type="checkbox" id="refFull" ${full ? 'checked' : ''}> Полный словарь <small>${full ? `· все ${ref.total}` : `· сейчас только выбранные: ${ref.count} из ${ref.total}`}</small></label>` : '';
+    view.innerHTML = `${tog}<p class="hint">Нажми на строку или слово, чтобы послушать.</p>${ref.html}
       <a class="wide btnlink" href="#/mode/${mode.id}">К упражнению</a>`;
+    $('#refFull')?.addEventListener('change', e => { save('gt.refFull', e.target.checked); renderRef(mode); });
     return;
   }
   view.innerHTML = `
@@ -1569,7 +1572,7 @@ async function offlineStatus() {
 
 const fmtGap = s => (s === 0 ? 'без ограничения' : `раз в ${s < 60 ? `${s} с` : `${Math.floor(s / 60)} мин${s % 60 ? ` ${s % 60} с` : ''}`}`);
 
-const IO_KEYS = ['gt.settings', 'gt.modeSettings', 'gt.opts', 'gt.stats', 'gt.items', 'gt.days', 'gt.cheer', 'gt.usedMsg', 'gt.progHist', 'gt.msgSeen', 'gt.optsFold'];
+const IO_KEYS = ['gt.settings', 'gt.modeSettings', 'gt.opts', 'gt.stats', 'gt.items', 'gt.days', 'gt.cheer', 'gt.usedMsg', 'gt.progHist', 'gt.msgSeen', 'gt.optsFold', 'gt.refFull'];
 function snapshot() {
   const data = {};
   for (const k of IO_KEYS) { const v = load(k, null); if (v !== null) data[k] = v; }

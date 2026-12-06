@@ -1,4 +1,6 @@
 import { FW_WORDS, FW_TABLES, FW_TRAPS } from './func.js';
+import { FW_MEM } from './fwmem.js';
+import { DISC_MODE, DISC_IDS, discMap } from './disc.js';
 
 const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 const shuffle = arr => arr.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
@@ -34,12 +36,13 @@ const synEls = w => [w.el, ...[...(SYN[w.id] || [])].map(id => BY_ID[id]?.el).fi
 const MULTI = { key: 'multi', label: 'Значения', values: [['one', 'одно'], ['all', 'все значения']] };
 const senses = ru => ru.split(';').map(x => x.trim()).filter(Boolean);
 const LVL = { key: 'lvl', label: 'Уровень', values: [['1', 'база'], ['2', 'база+'], ['3', 'всё']] };
-const CAT = { key: 'cat', label: 'Тема', multi: true, values: [['all', 'все'], ...CATS.filter(([c]) => FW_WORDS.some(w => w.cat === c))] };
+const OKW = new Set(DISC_IDS);
+const CAT = { key: 'cat', label: 'Тема', multi: true, values: [['all', 'все'], ...CATS.filter(([c]) => FW_WORDS.some(w => w.cat === c)), ['ok', '«ладно, конечно, точно»']] };
 const TBL = { key: 'tbl', label: 'Таблица', values: [['all', 'все'], ...FW_TABLES.map(t => [t.id, t.short || t.title])] };
 
 function wordPool(o) {
-  const catOn = (o, c) => o.cat !== 'sel' || (o.catSel || []).includes(c);
-  const inCat = FW_WORDS.filter(w => catOn(o, w.cat));
+  const sel = o.cat === 'sel' ? o.catSel || [] : null;
+  const inCat = FW_WORDS.filter(w => !sel || sel.includes(w.cat) || (sel.includes('ok') && OKW.has(w.id)));
   const byLvl = inCat.filter(w => w.lvl <= +o.lvl);
   return byLvl.length ? byLvl : inCat;
 }
@@ -64,21 +67,31 @@ function others(w, n, keyFn, extra = () => true, pool = FW_WORDS) {
 const trBox = tr => `<div class="tro">${esc(tr)}</div>`;
 const exHtml = (e, withRu = true) => `<div class="exl" ${sayAttr(plain(e[0]))}><span class="greek">${hl(e[0])}</span> 🔊<br><small>${esc(e[1])}</small>${withRu ? `<br><span>${esc(e[2])}</span>` : ''}</div>`;
 const noteHtml = w => (w.note ? `<p class="fwnote">${esc(w.note)}</p>` : '');
-const wordFb = (w, e) => `<div class="fwfb">${exHtml(e)}${w.ex.filter(x => x !== e).slice(0, 1).map(x => exHtml(x)).join('')}${noteHtml(w)}</div>`;
+const memHtml = (w, short) => {
+  const m = FW_MEM[w.id];
+  if (!m) return '';
+  return `${!short && m.more ? `<p class="fwmore"><b>Подробнее.</b> ${esc(m.more)}</p>` : ''}${m.mem ? `<p class="fwmem">💡 ${esc(m.mem)}</p>` : ''}`;
+};
+const wordFb = (w, e) => `<div class="fwfb">${exHtml(e)}${w.ex.filter(x => x !== e).slice(0, 1).map(x => exHtml(x)).join('')}${noteHtml(w)}${memHtml(w, true)}</div>`;
 
 function wordRows(list) {
   return `<table class="ref fwref">${list.map(w => `
     <tr><td class="greek" ${sayAttr(w.el)}><b>${esc(w.el)}</b><br><small>${esc(w.tr)}</small></td>
-    <td>${esc(w.ru)}${w.note ? `<br><small>${esc(w.note)}</small>` : ''}
+    <td>${esc(w.ru)}${w.note ? `<br><small>${esc(w.note)}</small>` : ''}${memHtml(w)}
       ${w.ex.map(e => `<div class="exs" ${sayAttr(plain(e[0]))}><span class="greek">${hl(e[0])}</span><br><small>${esc(e[2])}</small></div>`).join('')}</td></tr>`).join('')}</table>`;
 }
 
-function wordsRef(o) {
-  return CATS.map(([c, name]) => {
-    const list = FW_WORDS.filter(w => w.cat === c).sort((a, b) => a.lvl - b.lvl);
+function wordsRef(o, full) {
+  const pool = new Set(o && !full ? wordPool(o) : FW_WORDS);
+  const one = pool.size < FW_WORDS.length && pool.size <= 40;
+  const okSel = o && o.cat === 'sel' && (o.catSel || []).includes('ok');
+  const okSec = (full || okSel) ? `<details class="refsec" ${okSel ? 'open' : ''}><summary>«ладно, конечно, точно» <small>· ${FW_WORDS.filter(w => OKW.has(w.id) && pool.has(w)).length}</small></summary>${discMap()}${wordRows(FW_WORDS.filter(w => OKW.has(w.id) && pool.has(w)))}</details>` : '';
+  const secs = CATS.map(([c, name]) => {
+    const list = FW_WORDS.filter(w => w.cat === c && pool.has(w) && !(okSel && !full && OKW.has(w.id))).sort((a, b) => a.lvl - b.lvl);
     if (!list.length) return '';
-    return `<details class="refsec" ${o && o.cat === 'sel' && (o.catSel || []).includes(c) ? 'open' : ''}><summary>${name} <small>· ${list.length}</small></summary>${wordRows(list)}</details>`;
+    return `<details class="refsec" ${one || (o && o.cat === 'sel' && (o.catSel || []).includes(c)) ? 'open' : ''}><summary>${name} <small>· ${list.length}</small></summary>${wordRows(list)}</details>`;
   }).join('');
+  return okSec + secs;
 }
 
 function wordCheat(q) {
@@ -92,6 +105,7 @@ function wordCheat(q) {
     <div class="whead" ${sayAttr(w.el)}><span class="mid greek">${esc(w.el)}</span> 🔊<br><small>${esc(w.tr)}</small></div>
     <p><b>${esc(w.ru)}</b> <small class="muted">· ${esc(CAT_NAME[w.cat] || '')}</small></p>
     ${w.note ? `<p class="fwnote">${esc(w.note)}</p>` : ''}
+    ${memHtml(w)}
     <h3>Примеры</h3>${w.ex.map(e => exHtml(e)).join('')}
     ${homo.length ? `<h3>Пишется так же, но значит другое</h3>${homo.map(mini).join('')}` : ''}
     ${traps.length ? `<h3>Не путать</h3>${traps.map(tp => `<p class="fwnote"><b class="greek">${esc(tp.a.el)}</b> — ${esc(tp.a.ru)}; <b class="greek">${esc(tp.b.el)}</b> — ${esc(tp.b.ru)}.<br>${esc(tp.rule)}</p>`).join('')}` : ''}
@@ -107,7 +121,7 @@ const wordModeBase = {
   goals: [{ lvl: '3', cat: 'all' }],
   units: o => wordPool(o).map(w => w.id),
   size: o => wordPool(o).length,
-  ref: o => ({ html: wordsRef(o) }),
+  ref: (o, full) => ({ html: wordsRef(o, full), partial: !!o && wordPool(o).length < FW_WORDS.length, count: o ? wordPool(o).length : FW_WORDS.length, total: FW_WORDS.length }),
   cheat: (o, q) => wordCheat(q),
 };
 
@@ -274,6 +288,7 @@ export const FW_MODES = [
       };
     },
   },
+  DISC_MODE,
   {
     id: 'fwTraps', group: 'Служебные слова', title: 'Ловушки', sub: 'πού/που, πώς/πως, με…', kind: 'choice',
     size: () => FW_TRAPS.length * 2,

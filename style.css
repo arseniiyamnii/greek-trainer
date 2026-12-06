@@ -377,3 +377,10 @@ table.typ td small { font-size: 11px; color: var(--muted); }
 .hitem.rar-r { border-color: #c9a227; background: linear-gradient(135deg, #fff4c233, #f5d76e22), var(--surface); }
 .hitem.rar-e { border-color: #8e5cf0; background: linear-gradient(135deg, #b48cff33, #5ec8ff22), var(--surface); }
 .hitem.locked { border-style: dashed; opacity: .7; text-align: center; }
+.fwmore { margin: 8px 0 0; font-size: 14px; }
+.fwmem { margin: 8px 0 0; font-size: 14px; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, #f5c542 14%, transparent); }
+.reftog { margin: 4px 0 10px; font-weight: 600; }
+.reftog small { font-weight: 400; color: var(--muted); }
+.dl { margin: 6px 0; }
+.dl .who { color: var(--muted); }
+table.disc td:first-child { width: 45%; }
