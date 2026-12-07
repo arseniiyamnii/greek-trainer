@@ -125,7 +125,7 @@ export function render(parts, ctx) {
     if (viewName === 'settings') return renderDroidSettings(acc);
     return renderDroidDecks(acc);
   }
-  if (viewName === 'study') return renderStudy(acc, +arg);
+  if (viewName === 'study') return renderStudy(acc, arg === 'all' ? 'all' : +arg);
   if (viewName === 'add') return renderAdd(acc);
   if (viewName === 'settings') return renderSettings(acc);
   if (viewName === 'login') return renderLogin(acc);
@@ -288,6 +288,7 @@ async function renderDecks(acc) {
     ui.view.innerHTML = `<div class="syncbar"><span>${head}</span><a class="reflink" href="#/anki/${acc.id}/settings">⇅ ${acc.builtin ? 'AnkiDroid / файл' : 'Импорт / экспорт'}</a></div>
       ${acc.builtin && hasDroid() ? '<p class="warn">Подключён и AnkiDroid. Если там та же колода, занимайся в одном месте, а прогресс переноси файлом — иначе при переносе одна сторона затрёт другую.</p>' : ''}
       <div class="decks"><div class="deck head"><span>Колода</span><b class="n new">Нов</b><b class="n lrn">Изуч</b><b class="n rev">Повт</b></div>${rows || '<p class="hint">Колод нет</p>'}</div>
+      ${rows ? `<a class="wide btnlink" href="#/anki/${acc.id}/study/all">▶ Все колоды подряд</a>` : ''}
       ${statHtml(acc, fc)}
       <a class="wide btnlink2" href="#/anki/${acc.id}/add">➕ Добавить карточку</a>
       <p class="hint">${col.useFsrs ? 'Планировщик: FSRS' : 'Планировщик: SM-2'} · карточек: ${col.val('select count() from cards')}</p>`;
@@ -298,6 +299,7 @@ async function renderDecks(acc) {
   ui.view.innerHTML = `<div class="syncbar"><span id="syncState">${syncStateText(acc, pending)}</span><button id="syncBtn" ${transportOk(acc) ? '' : 'disabled'}>🔄 Синхр.</button></div>
     <p class="hint" id="syncMsg"></p>
     <div class="decks"><div class="deck head"><span>Колода</span><b class="n new">Нов</b><b class="n lrn">Изуч</b><b class="n rev">Повт</b></div>${rows || '<p class="hint">Колод нет</p>'}</div>
+    ${rows ? `<a class="wide btnlink" href="#/anki/${acc.id}/study/all">▶ Все колоды подряд</a>` : ''}
       ${statHtml(acc, fc)}
     <a class="wide btnlink2" href="#/anki/${acc.id}/add">➕ Добавить карточку</a>
     <p class="hint">${col.useFsrs ? 'Планировщик: FSRS' : 'Планировщик: SM-2'} · карточек: ${col.val('select count() from cards')}${transportOk(acc) ? '' : ' · синхронизация доступна только в приложении «Учёба»'}</p>`;
@@ -557,17 +559,21 @@ function cardFrame(html, css) {
 async function renderStudy(acc, did) {
   const col = await openCol(acc);
   if (!col) return renderDecks(acc);
-  const deck = col.deck(did);
-  ui.title(deck ? deck.name.split('::').pop() : acc.name);
+  const everything = did === 'all';
+  const roots = everything ? col.decks().filter((d) => !d.filtered && !d.name.includes('::')).map((d) => d.id) : [did];
+  const deck = everything ? null : col.deck(did);
+  ui.title(everything ? 'Все колоды' : deck ? deck.name.split('::').pop() : acc.name);
   let undo = null, undoId = 0, answered = 0, partied = false;
   let last = 0;
   const goBack = () => { if (!undo) return; col.undo(undo); undo = null; show(0, undoId); };
   const show = async (skip = 0, forceId = 0) => {
-    const c = col.counts(did);
-    const card = forceId ? col.one('select * from cards where id=?', [forceId]) : col.nextCard(did, skip);
+    const c = { new: 0, learn: 0, review: 0 };
+    for (const r of roots) { const x = col.counts(r); c.new += x.new; c.learn += x.learn; c.review += x.review; }
+    let card = forceId ? col.one('select * from cards where id=?', [forceId]) : null;
+    for (const r of roots) { if (card) break; card = col.nextCard(r, skip); }
     if (!card) {
-      if (!partied) { partied = true; deckDone(answered, deck?.name.split('::').pop()); cacheCounts(acc.id); progress(); }
-      ui.view.innerHTML = `<div class="card"><div class="mid">🎉</div><p>На сегодня в этой колоде всё.</p></div>
+      if (!partied) { partied = true; deckDone(answered, everything ? acc.name : deck?.name.split('::').pop()); cacheCounts(acc.id); progress(); }
+      ui.view.innerHTML = `<div class="card"><div class="mid">🎉</div><p>На сегодня ${everything ? 'во всех колодах' : 'в этой колоде'} всё.</p></div>
         ${undo ? '<button class="wide ghost2" id="undo">↶ Назад к последней карточке</button>' : ''}
         <a class="wide btnlink2" href="#/anki/${acc.id}">К колодам</a>`;
       ui.view.querySelector('#undo')?.addEventListener('click', goBack);
@@ -1050,6 +1056,7 @@ async function renderDroidDecks(acc) {
   ui.view.innerHTML = `<div class="syncbar"><span>📱 AnkiDroid</span><button id="syncBtn">🔄 Синхр.</button></div>
     <p class="hint" id="syncMsg"></p>
     <div class="decks"><div class="deck head"><span>Колода</span><b class="n new">Нов</b><b class="n lrn">Изуч</b><b class="n rev">Повт</b></div>${rows || '<p class="hint">Колод нет</p>'}</div>
+    ${rows ? `<a class="wide btnlink" href="#/anki/${acc.id}/study/all">▶ Все колоды подряд</a>` : ''}
       ${statHtml(acc, fc)}
     <button class="wide ghost2" id="openAd">Открыть AnkiDroid</button>
     <p class="hint">Ответы сразу пишутся в AnkiDroid. «Синхр.» запускает синхронизацию AnkiDroid с AnkiWeb — вернись сюда кнопкой «Назад».</p>`;
@@ -1076,8 +1083,23 @@ addEventListener('hashchange', () => { if (!location.hash.includes('/study/')) f
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushDroid().catch(() => {}); });
 addEventListener('pagehide', () => { flushDroid().catch(() => {}); });
 
+function droidTargets(list, d) {
+  if (d.new || d.learn || d.review) return [d];
+  const depth = d.name.split('::').length;
+  return list.filter((x) => x.name.startsWith(d.name + '::') && x.name.split('::').length === depth + 1).flatMap((x) => droidTargets(list, x));
+}
+async function droidCat(c) {
+  const s = `nid:${c.nid} card:${+c.ord + 1}`;
+  try {
+    if (await droid.countNotes(`${s} is:new`)) return 'new';
+    if (await droid.countNotes(`${s} is:learn`)) return 'learn';
+    return 'review';
+  } catch { return null; }
+}
+
 async function renderDroidStudy(acc, did) {
   let busyAns = false, answered = 0, partied = false;
+  const everything = did === 'all';
   const backBtn = () => droidPending ? '<button class="reflink" id="ankiBack">↶ Назад</button>' : '';
   const loadView = async (c) => {
     const card = await droid.card(c.nid, c.ord);
@@ -1086,29 +1108,40 @@ async function renderDroidStudy(acc, did) {
     try { info = await droid.noteInfo(c.nid); css = await droid.modelCss(info.mid); } catch {}
     let fresh = false;
     if (!againToday(`${acc.id}:${c.nid}:${c.ord}`)) try { fresh = await droid.isFreshReview(c); } catch {}
-    return { c, card, css, info, fresh, qs: sounds(await withMedia(acc, card.question)), as: sounds(await withMedia(acc, card.answer)) };
+    const cat = await droidCat(c);
+    return { c, card, css, info, fresh, cat, qs: sounds(await withMedia(acc, card.question)), as: sounds(await withMedia(acc, card.answer)) };
   };
   const show = async (back = null) => {
     const here = location.hash;
-    let v = back, deck;
+    let v = back, deck, total = null, cur = null;
     try {
-      deck = (await droid.decks()).find((d) => d.id === String(did));
-      if (!v) {
-        const skip = droidPending?.c;
-        const list = await droid.queue(did, skip ? 2 : 1);
-        const c = list.find((x) => !skip || x.nid !== skip.nid || x.ord !== skip.ord);
-        v = c ? await loadView(c) : null;
+      const list = droidRoots(await droid.decks(), acc).filter((d) => !d.dyn);
+      const top = Math.min(...list.map((d) => d.name.split('::').length));
+      const tops = everything ? list.filter((d) => d.name.split('::').length === top) : list.filter((d) => d.id === String(did));
+      deck = everything ? null : tops[0];
+      const agg = droidAgg(list);
+      total = { new: 0, learn: 0, review: 0 };
+      for (const d of tops) { const x = agg(d); total.new += x.new; total.learn += x.learn; total.review += x.review; }
+      const pc = droidPending?.view?.cat;
+      if (pc && total[pc] > 0) total[pc]--;
+      const skip = droidPending?.c;
+      for (const t of tops.flatMap((d) => droidTargets(list, d))) {
+        if (v) break;
+        const q = await droid.queue(t.id, skip ? 2 : 1);
+        const c = q.find((x) => !skip || x.nid !== skip.nid || x.ord !== skip.ord);
+        if (c) { cur = t; v = await loadView(c); }
       }
+      if (back) v = back;
     } catch (e) {
       ui.view.innerHTML = `<p class="warn">${esc(e.message)}</p><a class="wide btnlink2" href="#/anki/${acc.id}">К колодам</a>`;
       return;
     }
     if (location.hash !== here) return;
-    if (deck) ui.title(deck.name.split('::').pop());
+    ui.title(everything ? `Все колоды${cur ? ' · ' + cur.name.split('::').pop() : ''}` : deck ? deck.name.split('::').pop() : acc.name);
     const goBack = () => { if (droidPending) { const p = droidPending; droidPending = null; show(p.view); } };
     if (!v) {
-      if (!partied) { partied = true; deckDone(answered, deck?.name.split('::').pop()); droidCounts(acc).then(progress); }
-      ui.view.innerHTML = `<div class="card"><div class="mid">🎉</div><p>На сегодня в этой колоде всё.</p></div>
+      if (!partied) { partied = true; deckDone(answered, everything ? acc.name : deck?.name.split('::').pop()); droidCounts(acc).then(progress); }
+      ui.view.innerHTML = `<div class="card"><div class="mid">🎉</div><p>На сегодня ${everything ? 'во всех колодах' : 'в этой колоде'} всё.</p></div>
         ${droidPending ? '<button class="wide ghost2" id="ankiBack">↶ Назад к последней карточке</button>' : ''}
         <a class="wide btnlink2" href="#/anki/${acc.id}">К колодам</a>`;
       ui.view.querySelector('#ankiBack')?.addEventListener('click', goBack);
@@ -1117,7 +1150,7 @@ async function renderDroidStudy(acc, did) {
     const { c, card, css, info, qs, as } = v;
     const timer = fastTimer(!back && v.fresh);
     const started = Date.now();
-    ui.view.innerHTML = `<div class="score">${deck ? `<span class="new">${deck.new}</span> · <span class="lrn">${deck.learn}</span> · <span class="rev">${deck.review}</span>` : ''}<span style="margin-left:auto;display:flex;gap:6px">${backBtn()}<button class="reflink" id="bury">⏭ Отложить</button></span></div>
+    ui.view.innerHTML = `<div class="score">${total ? `<span class="new">${total.new}</span> · <span class="lrn">${total.learn}</span> · <span class="rev">${total.review}</span>` : ''}<span style="margin-left:auto;display:flex;gap:6px">${backBtn()}<button class="reflink" id="bury">⏭ Отложить</button></span></div>
       <div class="anki-card" id="face"></div>
       <div id="snd" class="play"></div>
       <div id="act"><button class="wide" id="showA">Показать ответ</button><p class="hint center swipe-hint">Смахни в любую сторону — ответ · тап — звук ещё раз</p></div>`;

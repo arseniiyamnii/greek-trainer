@@ -384,3 +384,5 @@ table.typ td small { font-size: 11px; color: var(--muted); }
 .dl { margin: 6px 0; }
 .dl .who { color: var(--muted); }
 table.disc td:first-child { width: 45%; }
+.tile i span.new { color: #1e6fd9; } .tile i span.lrn { color: #c0392b; } .tile i span.rev { color: #1d8a3a; }
+@media (prefers-color-scheme: dark) { .tile i span.new { color: #6ea8ec; } .tile i span.lrn { color: #f08a82; } .tile i span.rev { color: #5cc98d; } }
