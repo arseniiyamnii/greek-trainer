@@ -932,15 +932,25 @@ async function builtinRestore(inc) {
   return 'встроенная колода загружена с прогрессом';
 }
 
+const ankiCnt = a => a.counts ? `<i><span class="new">${a.counts.new}</span> · <span class="lrn">${a.counts.learn}</span> · <span class="rev">${a.counts.review}</span></i>` : '<i>&nbsp;</i>';
+const ankiKind = a => (a.kind === 'ankidroid' ? 'AnkiDroid' : a.builtin ? 'Встроенная колода' : a.kind === 'local' ? 'Из файла' : a.user || '');
+function homeAnkiHtml() {
+  const accs = ankiAccounts();
+  return `<section><h2>Anki</h2><div class="tiles">
+    ${accs.map(a => `<a class="tile" href="#/anki/${a.id}"><b>🗂 ${esc(a.name)}</b><span>${esc(ankiKind(a))}</span>${ankiCnt(a)}</a>`).join('')}
+    ${accs.length ? '' : `<a class="tile add" href="#/anki/new"><b>＋ Подключить</b><span>Встроенная колода «Греческий разговорник» или колода из AnkiDroid</span><i>&nbsp;</i></a>`}
+  </div></section>`;
+}
+
 function renderHub() {
   title.textContent = 'Что учим';
   const accs = ankiAccounts();
-  const cnt = a => a.counts ? `<i><span class="new">${a.counts.new}</span> · <span class="lrn">${a.counts.learn}</span> · <span class="rev">${a.counts.review}</span></i>` : '<i>&nbsp;</i>';
+  const cnt = ankiCnt;
   view.innerHTML = `<section><h2>Тренажёры</h2><div class="tiles">
       <a class="tile" href="#/"><b>🇬🇷 Греческий</b><span>Алфавит, числа, время, служебные слова</span><i>${overallPct()}</i></a>
     </div></section>
     <section><h2>Anki</h2><div class="tiles">
-      ${accs.map(a => `<a class="tile" href="#/anki/${a.id}"><b>🗂 ${esc(a.name)}</b><span>${esc(a.kind === 'ankidroid' ? 'AnkiDroid' : a.builtin ? 'Встроенная колода' : a.kind === 'local' ? 'Из файла' : a.user || '')}</span>${cnt(a)}</a>`).join('')}
+      ${accs.map(a => `<a class="tile" href="#/anki/${a.id}"><b>🗂 ${esc(a.name)}</b><span>${esc(ankiKind(a))}</span>${cnt(a)}</a>`).join('')}
       <a class="tile add" href="#/anki/new"><b>＋ Подключить</b><span>AnkiDroid на телефоне, файл .apkg/.colpkg или AnkiWeb</span><i>&nbsp;</i></a>
     </div></section>`;
 }
@@ -969,7 +979,7 @@ function renderHome() {
   title.textContent = 'Ελληνικά';
   const groups = [...new Set(MODES.map(m => m.group))];
   const warn = voices.length || !('speechSynthesis' in window) ? '' : `<a class="warn" href="#/settings">Греческий голос пока не найден — открой настройки</a>`;
-  view.innerHTML = warn + overallHtml() + groups.map(g => `
+  view.innerHTML = warn + overallHtml() + homeAnkiHtml() + groups.map(g => `
     <section><h2>${g}</h2><div class="tiles">
       ${MODES.filter(m => m.group === g).map(m => `
         <a class="tile" href="#/mode/${m.id}"><b>${m.title}</b><span>${m.sub}</span><i>${progressText(m, optsFor(m))}${pct(m.id)}</i></a>`).join('')}
