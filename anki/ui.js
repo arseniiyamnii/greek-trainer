@@ -593,6 +593,7 @@ async function renderStudy(acc, did) {
     face.append(cardFrame(qs.html, r.css));
     const say = qs.sounds.length || as.sounds.length ? ttsFrom(col.val('select flds from notes where id=?', [card.nid]).split('\x1f')) : null;
     if (!forceId) soundButtons(qs.sounds, [], say, 'front', () => timer.start());
+    else { stopSound(); replayFn = null; }
     ui.view.querySelector('#undo')?.addEventListener('click', goBack);
     const reveal = () => {
       face.replaceChildren(cardFrame(as.html, r.css));
@@ -819,7 +820,7 @@ async function soundBox(acc, box, list, skip = [], fixHref = null, say = null, s
   const playable = list.map((f, i) => i).filter((i) => urls[i] || say);
   const own = playable.filter((i) => !(side === 'back' && skip.includes(list[i])));
   replayFn = () => { stopSound(); runSeq(own.length ? own : playable, playToken); };
-  if (!playable.length && say) replayFn = () => { stopSound(); speak(say); };
+  if (!playable.length && say && side === 'back') replayFn = () => { stopSound(); speak(say); };
   if (autoplayOn(acc, side)) runSeq(auto, token, onEnd);
   else onEnd?.();
 }
