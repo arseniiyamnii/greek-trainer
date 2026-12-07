@@ -987,15 +987,19 @@ async function renderNewDroid() {
 }
 
 let droidVisHook = null;
+function droidKids(list, d) {
+  const depth = d.name.split('::').length;
+  return list.filter((x) => x.name.startsWith(d.name + '::') && x.name.split('::').length === depth + 1);
+}
 function droidAgg(list) {
   const memo = new Map();
   const agg = (d) => {
     if (memo.has(d.id)) return memo.get(d.id);
     let r = { new: d.new, learn: d.learn, review: d.review };
-    if (!r.new && !r.learn && !r.review) {
-      const depth = d.name.split('::').length;
+    const kids = droidKids(list, d);
+    if (kids.length) {
       r = { new: 0, learn: 0, review: 0 };
-      for (const k of list.filter((x) => x.name.startsWith(d.name + '::') && x.name.split('::').length === depth + 1)) { const c = agg(k); r.new += c.new; r.learn += c.learn; r.review += c.review; }
+      for (const k of kids) { const c = agg(k); r.new += c.new; r.learn += c.learn; r.review += c.review; }
     }
     memo.set(d.id, r);
     return r;
@@ -1084,9 +1088,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 addEventListener('pagehide', () => { flushDroid().catch(() => {}); });
 
 function droidTargets(list, d) {
-  if (d.new || d.learn || d.review) return [d];
-  const depth = d.name.split('::').length;
-  return list.filter((x) => x.name.startsWith(d.name + '::') && x.name.split('::').length === depth + 1).flatMap((x) => droidTargets(list, x));
+  const kids = droidKids(list, d);
+  return kids.length ? [...kids.flatMap((x) => droidTargets(list, x)), d] : [d];
 }
 async function droidCat(c) {
   const s = `nid:${c.nid} card:${+c.ord + 1}`;
