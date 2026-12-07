@@ -981,12 +981,32 @@ async function renderNewDroid() {
 }
 
 let droidVisHook = null;
+function droidAgg(list) {
+  const memo = new Map();
+  const agg = (d) => {
+    if (memo.has(d.id)) return memo.get(d.id);
+    let r = { new: d.new, learn: d.learn, review: d.review };
+    if (!r.new && !r.learn && !r.review) {
+      const depth = d.name.split('::').length;
+      r = { new: 0, learn: 0, review: 0 };
+      for (const k of list.filter((x) => x.name.startsWith(d.name + '::') && x.name.split('::').length === depth + 1)) { const c = agg(k); r.new += c.new; r.learn += c.learn; r.review += c.review; }
+    }
+    memo.set(d.id, r);
+    return r;
+  };
+  return agg;
+}
+function droidTotal(list) {
+  const top = Math.min(...list.map((d) => d.name.split('::').length));
+  const agg = droidAgg(list);
+  const t = { new: 0, learn: 0, review: 0 };
+  for (const d of list.filter((d) => d.name.split('::').length === top)) { const c = agg(d); t.new += c.new; t.learn += c.learn; t.review += c.review; }
+  return t;
+}
 async function droidCounts(acc) {
   try {
     const list = droidRoots(await droid.decks(), acc).filter((d) => !d.dyn);
-    const top = Math.min(...list.map((d) => d.name.split('::').length));
-    const t = { new: 0, learn: 0, review: 0 };
-    for (const d of list.filter((d) => d.name.split('::').length === top)) { t.new += d.new; t.learn += d.learn; t.review += d.review; }
+    const t = droidTotal(list);
     updateAccount(acc.id, { counts: t, countsAt: Date.now() });
   } catch {}
 }
@@ -1011,12 +1031,13 @@ async function renderDroidDecks(acc) {
   }
   if (location.hash !== here) return;
   const top = Math.min(...list.map((d) => d.name.split('::').length));
+  const agg = droidAgg(list);
   const rows = list.map((d) => {
     const depth = d.name.split('::').length - top;
-    return `<a class="deck" href="#/anki/${acc.id}/study/${d.id}" style="padding-left:${12 + depth * 18}px"><span>${esc(d.name.split('::').pop())}</span><b class="n new">${d.new}</b><b class="n lrn">${d.learn}</b><b class="n rev">${d.review}</b></a>`;
+    const c = agg(d);
+    return `<a class="deck" href="#/anki/${acc.id}/study/${d.id}" style="padding-left:${12 + depth * 18}px"><span>${esc(d.name.split('::').pop())}</span><b class="n new">${c.new}</b><b class="n lrn">${c.learn}</b><b class="n rev">${c.review}</b></a>`;
   }).join('');
-  const t = { new: 0, learn: 0, review: 0 };
-  for (const d of list.filter((d) => d.name.split('::').length === top)) { t.new += d.new; t.learn += d.learn; t.review += d.review; }
+  const t = droidTotal(list);
   updateAccount(acc.id, { counts: t, countsAt: Date.now() });
   progress();
   const fc = acc.forecast || '📈 Считаю прогноз…';
