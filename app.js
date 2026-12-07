@@ -4,7 +4,7 @@ import { VERSION } from './version.js';
 import { FW_MODES } from './fw.js';
 import { cheerRules, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists, readMs, seenInfo, rarityOf, RARITY, pack as cheerPack } from './cheer/cheer.js';
 import { canNotify, canRecognize, recognize, onListen, stopRecognize, canWidget, widgetUpdate } from './native.js';
-import { reschedule, notifyPrefs, notifyPermission, testNotify, notifyPack } from './notify/notify.js';
+import { reschedule, notifyPrefs, notifyPermission, testNotify, notifyPack, hookTaps } from './notify/notify.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
@@ -723,6 +723,7 @@ function pushWidget() {
 function progressChanged() {
   pushWidget();
   if (!canNotify()) return;
+  hookTaps();
   reschedule({ done: (days[dayKey()] || 0) >= dayGoal() && ankiDone() });
 }
 addEventListener('gt:progress', () => progressChanged());

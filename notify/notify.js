@@ -84,7 +84,7 @@ async function run({ done }) {
       const kind = finished ? 'done' : 'todo';
       const c = slotMsg(slots, `${at.getTime()}|${kind}|${ver}`, kind, p[kind], at.getTime());
       if (!c) return;
-      list.push({ id: BASE_ID + d * 10 + i, ...decorate(c), schedule: { at, allowWhileIdle: true } });
+      list.push({ id: BASE_ID + d * 10 + i, ...decorate(c), autoCancel: true, schedule: { at, allowWhileIdle: true } });
     });
   }
   save(SLOTS_KEY, slots);
@@ -96,8 +96,25 @@ export async function testNotify() {
   const p = pack || (await refreshPack()) || {};
   const m = pickMsg('notifyTodo', p.todo);
   const c = m ? decorate(m) : { title: 'Проверка', body: 'Уведомления работают' };
-  await notifier().schedule({ notifications: [{ id: BASE_ID + 99, title: c.title, body: c.body, schedule: { at: new Date(Date.now() + 5000), allowWhileIdle: true } }] });
+  await notifier().schedule({ notifications: [{ id: BASE_ID + 99, title: c.title, body: c.body, autoCancel: true, schedule: { at: new Date(Date.now() + 5000), allowWhileIdle: true } }] });
   return true;
 }
 
 refreshPack();
+
+export async function clearDelivered() {
+  if (!canNotify()) return;
+  const n = notifier();
+  const got = (await n.getDeliveredNotifications().catch(() => ({ notifications: [] }))).notifications || [];
+  const ours = got.filter((x) => x.id >= BASE_ID && x.id < BASE_ID + 100);
+  if (ours.length) await n.removeDeliveredNotifications({ notifications: ours }).catch(() => {});
+}
+
+let hooked = false;
+export function hookTaps() {
+  if (hooked || !canNotify()) return;
+  hooked = true;
+  notifier().addListener('localNotificationActionPerformed', () => clearDelivered()).catch?.(() => {});
+  clearDelivered();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') clearDelivered(); });
+}

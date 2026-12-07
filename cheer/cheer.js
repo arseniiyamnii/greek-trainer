@@ -181,7 +181,10 @@ export function toast(ok, run, big, cfg = settings()) {
   t.innerHTML = `<div class="temoji">${big ? '🏆' : ok ? pick(['🎉', '⭐', '👏', '💪', '🌟']) : pick(['🤗', '🌱', '💙', '🙌'])}</div><div>${c.gr
     ? `<b class="greek">${esc(c.gr)}</b><em>«${esc(c.tr)}»</em>`
     : `<b class="joke">${esc(c.ru)}</b>`}${sub ? `<span>${esc(sub)}</span>` : ''}${b ? `<i class="rbadge">${b}</i>` : ''}</div>`;
-  t.addEventListener('click', () => t.remove());
+  const hidet = () => { t.style.transition = 'opacity .12s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 450); };
+  t.addEventListener('pointerdown', hidet, { passive: true });
+  t.addEventListener('touchstart', hidet, { passive: true });
+  t.addEventListener('click', e => { e.stopPropagation(); t.remove(); });
   document.body.appendChild(t);
   requestAnimationFrame(() => t.classList.add('show'));
   setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); }, readMs(c.gr ? [c.gr, c.tr, sub, b] : [c.ru, sub, b], cfg.toastMul * freqMul(c, cfg.toastFreq ?? 1)));
@@ -200,7 +203,10 @@ export function celebrateCard(c, { num, numLabel, small, cfg = settings(), sound
       ${num != null ? `<div class="cnum">${esc(num)}</div><div class="cdays">${esc(numLabel || '')}</div>` : ''}
       <h3>${esc(c.title)}</h3>${c.gr ? `<p class="greek">${esc(c.gr)}</p><p class="ctr">«${esc(c.tr)}»</p>` : ''}
       ${badge(c) ? `<i class="rbadge">${badge(c)}</i>` : ''}<small>${small ? esc(small) + ' · ' : ''}нажми, чтобы закрыть</small></div>`;
-  el.addEventListener('click', () => el.remove());
+  const hideel = () => { el.style.transition = 'opacity .12s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 450); };
+  el.addEventListener('pointerdown', hideel, { passive: true });
+  el.addEventListener('touchstart', hideel, { passive: true });
+  el.addEventListener('click', e => { e.stopPropagation(); el.remove(); });
   document.body.appendChild(el);
   requestAnimationFrame(() => el.classList.add('show'));
   setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 500); }, readMs([c.title, c.gr, c.tr, numLabel, small], cfg.toastMul * freqMul(c, cfg.toastFreq ?? 1), { base: 3000, min: 5000, max: 30000 }));
