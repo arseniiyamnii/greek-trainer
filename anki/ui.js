@@ -78,6 +78,7 @@ async function persist(id) {
   saveTimers.delete(id);
   const col = cols.get(id);
   if (col) await putCol(id, col.db.export());
+  if (col && id === BUILTIN_ID) updateAccount(id, { savedAt: Date.now() });
   cacheCounts(id);
 }
 function cacheCounts(id) {
@@ -112,6 +113,7 @@ export function render(parts, ctx) {
     if (viewName === 'web') return renderNew();
     if (viewName === 'file') return renderNewFile();
     if (viewName === 'droid') return renderNewDroid();
+    if (viewName === 'builtin') return enableBuiltin();
     return renderChoose();
   }
   const acc = account(id);
@@ -133,11 +135,43 @@ export function render(parts, ctx) {
 function formRow(label, html) { return `<label>${label}${html}</label>`; }
 
 const isWeb = (acc) => !acc.kind || acc.kind === 'ankiweb';
+export const BUILTIN_ID = 'builtin';
+export const BUILTIN_OFF = 'gt.anki.builtinOff';
+const BUILTIN_URL = 'deck/phrasebook.apkg';
+const BUILTIN_NAME = 'Греческий разговорник';
+const hasDroid = () => accounts().some((a) => a.kind === 'ankidroid');
+
+async function fetchBuiltin(msg) {
+  msg('Скачиваю колоду (≈4,5 МБ)…');
+  const r = await fetch(BUILTIN_URL);
+  if (!r.ok) throw new Error(`не скачалась колода (${r.status})`);
+  return r.blob();
+}
+async function installBuiltin(acc, msg) {
+  const blob = await fetchBuiltin(msg);
+  await importInto(acc.id, blob, msg);
+  updateAccount(acc.id, { mediaMissing: false });
+}
+async function restoreBuiltinMedia(acc, msg) {
+  const pkg = readPackage(new Uint8Array(await (await fetchBuiltin(msg)).arrayBuffer()));
+  let i = 0;
+  for (const m of pkg.media) {
+    if (++i % 20 === 0) msg(`Аудио: ${i} из ${pkg.media.length}`);
+    await putMedia(acc.id, m.name, new Blob([m.data], { type: mimeOf(m.name) }));
+  }
+  updateAccount(acc.id, { mediaMissing: false });
+}
+function enableBuiltin() {
+  localStorage.removeItem(BUILTIN_OFF);
+  if (!account(BUILTIN_ID)) saveAccounts([...accounts(), { id: BUILTIN_ID, kind: 'local', builtin: true, name: BUILTIN_NAME, created: Date.now() }]);
+  location.replace(`#/anki/${BUILTIN_ID}`);
+}
 
 function renderChoose() {
   ui.title('Подключить Anki');
   const native = !!droid.plugin();
   ui.view.innerHTML = `<div class="tiles">
+    ${account(BUILTIN_ID) ? '' : `<a class="tile" href="#/anki/new/builtin"><b>📗 Встроенная колода</b><span>«${BUILTIN_NAME}»: 390 фраз с аудио, идёт вместе с тренажёром. Прогресс хранится здесь, в AnkiDroid переносится файлом.${hasDroid() ? ' У тебя уже подключён AnkiDroid — не занимайся одной колодой в двух местах.' : ''}</span><i>&nbsp;</i></a>`}
     <a class="tile" href="#/anki/new/droid"><b>📱 AnkiDroid</b><span>${native ? 'Учить колоды из AnkiDroid на этом телефоне. Ответы сразу записываются в AnkiDroid, синхронизацию с AnkiWeb делает он.' : 'Доступно только в приложении «Учёба» на телефоне.'}</span><i>&nbsp;</i></a>
     <a class="tile" href="#/anki/new/file"><b>📦 Из файла</b><span>Импорт .apkg или .colpkg (экспорт из AnkiDroid или Anki). Прогресс хранится здесь, обратно — экспортом файла.</span><i>&nbsp;</i></a>
     <a class="tile" href="#/anki/new/web"><b>☁️ AnkiWeb</b><span>Вход по логину и паролю. Сейчас AnkiWeb отклоняет неизвестные приложения — может не заработать.</span><i>&nbsp;</i></a>
@@ -223,6 +257,19 @@ function when(ts) {
 async function renderDecks(acc) {
   ui.view.innerHTML = '<p class="hint center">Открываю коллекцию…</p>';
   const col = await openCol(acc);
+  if (acc.builtin && (!col || acc.mediaMissing)) {
+    ui.view.innerHTML = '<p class="hint center" id="syncMsg">Готовлю встроенную колоду…</p>';
+    const m = (t) => { const b = ui.view.querySelector('#syncMsg'); if (b) b.textContent = t; };
+    try {
+      if (!col) await installBuiltin(acc, m);
+      else await restoreBuiltinMedia(acc, m);
+      return renderDecks(account(acc.id));
+    } catch (e) {
+      ui.view.innerHTML = `<p class="warn">Не получилось: ${esc(e.message)}</p><button class="wide" id="retry">Попробовать ещё раз</button>`;
+      ui.view.querySelector('#retry').onclick = () => renderDecks(account(acc.id));
+      return;
+    }
+  }
   if (!col) {
     ui.view.innerHTML = `<p>Коллекции на устройстве нет.</p><button class="wide" id="dl">Скачать с сервера</button><p class="hint" id="syncMsg"></p>`;
     ui.view.querySelector('#dl').onclick = () => fullSync(acc, null, 'download');
@@ -237,7 +284,9 @@ async function renderDecks(acc) {
   const pending = col.pendingCount();
   const fc = fileForecast(col);
   if (!isWeb(acc)) {
-    ui.view.innerHTML = `<div class="syncbar"><span>Из файла${acc.imported ? ' · ' + esc(acc.imported) : ''}</span><a class="reflink" href="#/anki/${acc.id}/settings">⇅ Импорт / экспорт</a></div>
+    const head = acc.builtin ? `Встроенная колода${acc.moved ? ' · ' + esc(acc.moved) : ''}` : `Из файла${acc.imported ? ' · ' + esc(acc.imported) : ''}`;
+    ui.view.innerHTML = `<div class="syncbar"><span>${head}</span><a class="reflink" href="#/anki/${acc.id}/settings">⇅ ${acc.builtin ? 'AnkiDroid / файл' : 'Импорт / экспорт'}</a></div>
+      ${acc.builtin && hasDroid() ? '<p class="warn">Подключён и AnkiDroid. Если там та же колода, занимайся в одном месте, а прогресс переноси файлом — иначе при переносе одна сторона затрёт другую.</p>' : ''}
       <div class="decks"><div class="deck head"><span>Колода</span><b class="n new">Нов</b><b class="n lrn">Изуч</b><b class="n rev">Повт</b></div>${rows || '<p class="hint">Колод нет</p>'}</div>
       ${statHtml(acc, fc)}
       <a class="wide btnlink2" href="#/anki/${acc.id}/add">➕ Добавить карточку</a>
@@ -621,12 +670,16 @@ async function renderSettings(acc) {
     ${swipePrefsHtml()}
     ${fastPrefsHtml()}
     ${cheerPrefsHtml()}
-    <h3>Экспорт</h3>
+    ${acc.builtin ? `<h3>Перенос в AnkiDroid и обратно</h3>
+    <button class="wide" id="eApkg" ${col ? '' : 'disabled'}>📤 Выгрузить колоду с прогрессом (.apkg)</button>
+    <p class="hint">В AnkiDroid: открыть файл → «Импорт», галочка «Импортировать прогресс» включена. Если колода «${esc(acc.name)}» в AnkiDroid уже есть, сначала удали её там — иначе AnkiDroid может не обновить прогресс уже существующих карточек.</p>
+    <button class="wide ghost2" id="iRep">📥 Взять колоду с прогрессом из AnkiDroid (.apkg)</button>
+    <p class="hint">В AnkiDroid: меню колоды → «Экспорт» → .apkg с прогрессом. Прогресс здесь заменится прогрессом из файла.</p>` : `<h3>Экспорт</h3>
     <button class="wide ghost2" id="eCol" ${col ? '' : 'disabled'}>📤 Вся коллекция с прогрессом (.colpkg)</button>
     <p class="hint">.colpkg при импорте в AnkiDroid/Anki <b>заменяет</b> там всю коллекцию. .apkg добавляет новые карточки, но прогресс уже существующих карточек Anki при импорте не обновляет.</p>
     <button class="wide ghost2" id="eApkg" ${col ? '' : 'disabled'}>📤 Колоды (.apkg)</button>
     <h3>Импорт</h3>
-    <button class="wide ghost2" id="iRep">📥 Заменить коллекцию файлом (.apkg/.colpkg)</button>
+    <button class="wide ghost2" id="iRep">📥 Заменить коллекцию файлом (.apkg/.colpkg)</button>`}
     ${web ? `<h3>AnkiWeb</h3>
     <button class="wide ghost2" id="sDown">⬇️ Скачать всё с сервера заново</button>
     <button class="wide ghost2" id="sUp">⬆️ Отправить всё на сервер</button>
@@ -641,11 +694,15 @@ async function renderSettings(acc) {
   bindFastPrefs(ui.view);
   bindCheerPrefs();
   $('#sFsrs')?.addEventListener('change', (e) => { col.setConfig('fsrs', e.target.checked); col.touch(); });
-  $('#eCol').onclick = () => exportPkg(acc, 'colpkg', msg);
+  if ($('#eCol')) $('#eCol').onclick = () => exportPkg(acc, 'colpkg', msg);
   $('#eApkg').onclick = () => exportPkg(acc, 'apkg', msg);
   $('#iRep').onclick = () => pickFile(async (file) => {
     if (!confirm(`Коллекция «${acc.name}» на устройстве будет заменена содержимым файла ${file.name}. Продолжить?`)) return;
-    try { await importInto(acc.id, file, msg); updateAccount(acc.id, { imported: file.name }); location.hash = `#/anki/${acc.id}`; } catch (e) { msg('Ошибка: ' + e.message); }
+    try {
+      await importInto(acc.id, file, msg);
+      updateAccount(acc.id, acc.builtin ? { moved: `из файла ${new Date().toLocaleDateString('ru-RU')}`, mediaMissing: false } : { imported: file.name });
+      location.hash = `#/anki/${acc.id}`;
+    } catch (e) { msg('Ошибка: ' + e.message); }
   });
   if (web) {
     $('#sDown').onclick = () => { if (!col?.pendingCount() || confirm('Неотправленные изменения на устройстве пропадут. Продолжить?')) fullSync(acc, null, 'download'); };
@@ -659,6 +716,7 @@ async function renderSettings(acc) {
     cols.delete(acc.id);
     await deleteAccountData(acc.id);
     saveAccounts(accounts().filter((a) => a.id !== acc.id));
+    if (acc.builtin) localStorage.setItem(BUILTIN_OFF, '1');
     location.replace('#/hub');
   };
 }
@@ -856,6 +914,7 @@ async function exportPkg(acc, ext, msg) {
     const media = [];
     for (const m of await listMedia(acc.id)) media.push({ name: m.name, data: new Uint8Array(await m.blob.arrayBuffer()) });
     const bytes = await writePackage(col.db.export(), media);
+    if (acc.builtin) updateAccount(acc.id, { moved: `выгружено в файл ${new Date().toLocaleDateString('ru-RU')}` });
     const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
     const name = `${acc.name.replace(/[\\/:*?"<>|]+/g, '_')}-${stamp}.${ext}`;
     const p = droid.plugin();

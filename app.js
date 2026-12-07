@@ -904,6 +904,33 @@ function pct(id) {
 function ankiAccounts() {
   try { return JSON.parse(localStorage.getItem('gt.anki.accounts')) || []; } catch { return []; }
 }
+function ensureBuiltin() {
+  if (localStorage.getItem('gt.anki.builtinOff') || ankiAccounts().length) return;
+  localStorage.setItem('gt.anki.accounts', JSON.stringify([{ id: 'builtin', kind: 'local', builtin: true, name: 'Греческий разговорник', created: Date.now() }]));
+}
+const u8b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
+const b64u8 = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
+async function builtinSnapshot() {
+  const acc = ankiAccounts().find(a => a.id === 'builtin');
+  if (!acc) return null;
+  await window.__beforeNativeReload?.();
+  const st = await import('./anki/store.js');
+  const bytes = await st.getCol('builtin');
+  return bytes ? { name: acc.name, savedAt: acc.savedAt || 0, col: u8b64(new Uint8Array(bytes)) } : null;
+}
+async function builtinRestore(inc) {
+  if (!inc?.col) return '';
+  const st = await import('./anki/store.js');
+  const cur = st.account('builtin');
+  const has = cur && (await st.getCol('builtin'));
+  if (has && (cur.savedAt || 0) >= (inc.savedAt || 0)) return 'встроенная колода здесь новее — оставлена как есть';
+  await st.putCol('builtin', b64u8(inc.col));
+  const media = await st.listMedia('builtin');
+  const list = st.accounts().filter(a => a.id !== 'builtin');
+  st.saveAccounts([{ ...(cur || { id: 'builtin', kind: 'local', builtin: true, name: inc.name || 'Греческий разговорник', created: Date.now() }), savedAt: inc.savedAt || Date.now(), counts: null, mediaMissing: !media.length, moved: `из экспорта настроек ${new Date().toLocaleDateString('ru-RU')}` }, ...list]);
+  localStorage.removeItem('gt.anki.builtinOff');
+  return 'встроенная колода загружена с прогрессом';
+}
 
 function renderHub() {
   title.textContent = 'Что учим';
@@ -913,7 +940,7 @@ function renderHub() {
       <a class="tile" href="#/"><b>🇬🇷 Греческий</b><span>Алфавит, числа, время, служебные слова</span><i>${overallPct()}</i></a>
     </div></section>
     <section><h2>Anki</h2><div class="tiles">
-      ${accs.map(a => `<a class="tile" href="#/anki/${a.id}"><b>🗂 ${esc(a.name)}</b><span>${esc(a.kind === 'ankidroid' ? 'AnkiDroid' : a.kind === 'local' ? 'Из файла' : a.user || '')}</span>${cnt(a)}</a>`).join('')}
+      ${accs.map(a => `<a class="tile" href="#/anki/${a.id}"><b>🗂 ${esc(a.name)}</b><span>${esc(a.kind === 'ankidroid' ? 'AnkiDroid' : a.builtin ? 'Встроенная колода' : a.kind === 'local' ? 'Из файла' : a.user || '')}</span>${cnt(a)}</a>`).join('')}
       <a class="tile add" href="#/anki/new"><b>＋ Подключить</b><span>AnkiDroid на телефоне, файл .apkg/.colpkg или AnkiWeb</span><i>&nbsp;</i></a>
     </div></section>`;
 }
@@ -1581,6 +1608,8 @@ function snapshot() {
 }
 async function exportData() {
   const payload = { app: 'greek-trainer', version: VERSION.n, exported: new Date().toISOString(), data: snapshot() };
+  const bi = await builtinSnapshot().catch(() => null);
+  if (bi) payload.ankiBuiltin = bi;
   const json = JSON.stringify(payload);
   const name = `greek-trainer-${dayKey()}.json`;
   const native = globalThis.Capacitor?.isNativePlatform?.() && globalThis.Capacitor.Plugins?.Content?.saveFile;
@@ -1618,7 +1647,7 @@ const fillMerge = (cur, inc, override) => {
   }
   return out;
 };
-function importData(text, overrideSettings) {
+async function importData(text, overrideSettings) {
   const p = JSON.parse(text);
   if (!p || p.app !== 'greek-trainer' || !isObj(p.data)) throw new Error('Это не файл экспорта тренажёра');
   const cur = snapshot(), inc = p.data;
@@ -1635,6 +1664,7 @@ function importData(text, overrideSettings) {
   if (inc['gt.optsFold']) next['gt.optsFold'] = { ...inc['gt.optsFold'], ...(cur['gt.optsFold'] || {}) };
   if (inc['gt.usedMsg'] && !cur['gt.usedMsg']) next['gt.usedMsg'] = inc['gt.usedMsg'];
   for (const [k, v] of Object.entries(next)) save(k, v);
+  return p.ankiBuiltin ? builtinRestore(p.ankiBuiltin) : '';
 }
 
 function collectionHtml() {
@@ -1847,9 +1877,9 @@ function renderSettings(modeId) {
       try {
         const text = await f.text();
         const override = confirm('Прогресс будет объединён с текущим — ничего не сотрётся.\n\nНастройки: OK — взять из файла, Отмена — оставить текущие (из файла добавятся только недостающие).');
-        importData(text, override);
-        msg.textContent = '✅ Импорт выполнен. Перезагружаю…';
-        setTimeout(() => location.reload(), 800);
+        const extra = await importData(text, override);
+        msg.textContent = `✅ Импорт выполнен${extra ? ` (${extra})` : ''}. Перезагружаю…`;
+        setTimeout(() => location.reload(), extra ? 2000 : 800);
       } catch (err) {
         msg.textContent = `✗ Не получилось: ${err.message}`;
       }
@@ -1872,6 +1902,8 @@ function renderSettings(modeId) {
       for (const k in items) delete items[k];
       save('gt.stats', stats);
       save('gt.items', items);
+      localStorage.removeItem('gt.anki.builtinOff');
+      ensureBuiltin();
     };
   }
 }
@@ -1890,6 +1922,7 @@ window.addEventListener('hashchange', () => {
   session = null;
   render();
 });
+ensureBuiltin();
 render();
 if (canNotify() && notifyPrefs().on && !localStorage.getItem('gt.notifyAsked')) {
   localStorage.setItem('gt.notifyAsked', '1');
