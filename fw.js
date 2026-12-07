@@ -120,6 +120,7 @@ const wordModeBase = {
   scopeOpts: [],
   goals: [{ lvl: '3', cat: 'all' }],
   units: o => wordPool(o).map(w => w.id),
+  unitGroup: k => BY_ID[k]?.cat,
   size: o => wordPool(o).length,
   ref: (o, full) => ({ html: wordsRef(o, full), partial: !!o && wordPool(o).length < FW_WORDS.length, count: o ? wordPool(o).length : FW_WORDS.length, total: FW_WORDS.length }),
   cheat: (o, q) => wordCheat(q),

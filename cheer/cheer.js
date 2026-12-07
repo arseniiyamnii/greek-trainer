@@ -150,6 +150,10 @@ function tones(notes, type, vol) {
 }
 export const bigFanfare = () => tones([[523, 0, 0.12], [523, 0.12, 0.12], [523, 0.24, 0.12], [698, 0.36, 0.5], [880, 0.36, 0.5], [784, 0.7, 0.14], [1047, 0.84, 0.6], [659, 0.84, 0.6]], 'triangle', 0.2);
 export const fanfare = () => tones([[523, 0, 0.14], [659, 0.12, 0.14], [784, 0.24, 0.14], [1047, 0.36, 0.45], [784, 0.36, 0.45]], 'triangle', 0.18);
+export function ding(dur = 0.5) {
+  const d = Math.max(0.12, Math.min(1.6, dur));
+  tones([[1568, 0, d], [3136, 0, d * 0.55], [2349, 0.005, d * 0.8]], 'sine', 0.16);
+}
 export const soft = () => tones([[392, 0, 0.22], [523, 0.18, 0.4]], 'sine', 0.14);
 
 const plural = (n, a, b, c) => (n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? b : c);
@@ -216,7 +220,7 @@ export const pickCelebrate = (kind = 'celebrate') => pickMsg(kind, current?.[kin
 
 export const cheerNext = (cfg = settings()) => { const n = cfg.cheerEvery; return Math.max(1, rnd(n - 1, n + 1)); };
 
-export function cheerRules(state, { ok, unknown = false, reached = false, cfg = settings(), onReached }) {
+export function cheerRules(state, { ok, unknown = false, reached = false, cfg = settings(), onReached, quiet = false }) {
   state.run = ok ? (state.run || 0) + 1 : 0;
   if (!unknown) state.since = (state.since || 0) + 1;
   state.next ||= cheerNext(cfg);
@@ -230,7 +234,7 @@ export function cheerRules(state, { ok, unknown = false, reached = false, cfg = 
     state.next = cheerNext(cfg);
     state.at = Date.now();
     toast(true, state.run, true, cfg);
-  } else if (!unknown && state.since >= state.next && Date.now() - (state.at || 0) >= cfg.cheerGap * 1000) {
+  } else if (!quiet && !unknown && state.since >= state.next && Date.now() - (state.at || 0) >= cfg.cheerGap * 1000) {
     state.since = 0;
     state.next = cheerNext(cfg);
     state.at = Date.now();

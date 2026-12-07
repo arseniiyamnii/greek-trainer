@@ -2,7 +2,7 @@ import * as G from './greek.js';
 import { LETTERS, DIGRAPHS, WORDS } from './data.js';
 import { VERSION } from './version.js';
 import { FW_MODES } from './fw.js';
-import { cheerRules, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists, readMs, seenInfo, rarityOf, RARITY, pack as cheerPack } from './cheer/cheer.js';
+import { cheerRules, ding, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists, readMs, seenInfo, rarityOf, RARITY, pack as cheerPack } from './cheer/cheer.js';
 import { canNotify, canRecognize, recognize, onListen, stopRecognize, canWidget, widgetUpdate } from './native.js';
 import { reschedule, notifyPrefs, notifyPermission, testNotify, notifyPack, hookTaps } from './notify/notify.js';
 
@@ -34,7 +34,7 @@ function save(key, val) {
   try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
 }
 
-const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, sayEx: true, tapNext: true, swipe: false, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true, toastMul: 1, toastFreq: 1, cheerEvery: 5, cheerGap: 60, ringShrink: 5, ringGrow: 3 }, load('gt.settings', {}));
+const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, sayEx: true, tapNext: true, swipe: false, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true, ding: true, toastMul: 1, toastFreq: 1, cheerEvery: 5, cheerGap: 60, ringShrink: 5, ringGrow: 3 }, load('gt.settings', {}));
 const stats = load('gt.stats', {});
 const items = load('gt.items', {});
 const modeOpts = load('gt.opts', {});
@@ -1110,12 +1110,40 @@ function examable(mode) {
   return !!(mode.keyed && mode.units && !mode.record);
 }
 
+function examOrder(units, group) {
+  const a = [...units];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  const out = [];
+  while (a.length) {
+    const prev = out.length ? group(out[out.length - 1]) : undefined;
+    let i = a.findIndex(k => group(k) !== prev);
+    if (i < 0) i = 0;
+    out.push(a.splice(i, 1)[0]);
+  }
+  return out;
+}
+
+const DING_KEY = 'gt.dingLog';
+function playDing() {
+  const now = Date.now();
+  const log = load(DING_KEY, []).filter(t => now - t < 864e5);
+  const last = log[log.length - 1];
+  const gaps = [];
+  for (let i = 1; i < log.length; i++) { const g = log[i] - log[i - 1]; if (g < 30 * 60e3) gaps.push(g); }
+  gaps.sort((x, y) => x - y);
+  const typical = gaps.length >= 5 ? gaps[gaps.length >> 1] : 10e3;
+  const r = last && now - last < 30 * 60e3 ? Math.min(16, Math.max(0.5, (now - last) / typical)) : 16;
+  log.push(now);
+  save(DING_KEY, log.slice(-600));
+  ding(0.15 + 0.22 * Math.log2(r / 0.5));
+}
+
 function startExam() {
   const s = session;
   const units = s.mode.units(s.opts);
   if (!units.length) return;
   if (!confirm(`Экзамен: ${units.length} ${plural(units.length, 'карточка', 'карточки', 'карточек')} подряд в случайном порядке, без повторов и подсказок.\nВерные ответы станут «выученными», ошибки — «невыученными». Начать?`)) return;
-  s.exam = { queue: shuffle(units), i: 0, ok: 0, bad: 0, wrong: [] };
+  s.exam = { queue: examOrder(units, s.mode.unitGroup || (k => String(k).split(/[:.]/)[0])), i: 0, ok: 0, bad: 0, wrong: [] };
   s.ring = newRing();
   nextQuestion();
 }
@@ -1171,6 +1199,7 @@ function renderExamResult() {
   </div>`;
   updateScore();
   if (cfg().cheerSound) (pc >= 70 ? bigFanfare : soft)();
+  if (e.reached) setTimeout(() => celebrate(false, e.reached), 1500);
 }
 
 function updateScore() {
@@ -1441,9 +1470,12 @@ function grade(ok, given, feedback = true) {
   } else recordItem(s.mode, s.opts, q, ok, given, cheated);
   const reached = ok ? bumpDay() : false;
   const unknown = given === null && !ok;
-  s.run = cheerRules(cheerState, { ok, unknown, reached: !!reached, cfg: cfg(), onReached: () => celebrate(false, reached) });
+  if (ok && cfg().ding) playDing();
+  if (s.exam && reached) s.exam.reached = reached;
+  s.run = cheerRules(cheerState, { ok, unknown, reached: !s.exam && !!reached, quiet: !!s.exam, cfg: cfg(), onReached: () => celebrate(false, reached) });
   save('gt.cheer', cheerState);
   updateScore();
+  if (s.exam && ok === false) { nextQuestion(); return; }
   if (feedback) showFeedback(raw, given, cheated);
 }
 
@@ -1780,6 +1812,8 @@ function renderSettings(modeId) {
       </label>
       <p class="hint">Таблички за серию правильных подряд (5, 10, 15…) показываются всегда.</p>
       <label class="row"><input type="checkbox" id="cheerSound" ${c.cheerSound ? 'checked' : ''}> Звуки и фанфары${mark('cheerSound')}</label>
+      <label class="row"><input type="checkbox" id="dingOn" ${c.ding ? 'checked' : ''}> «Дзынь» на правильный ответ${mark('ding')}</label>
+      <p class="hint">Длина звука зависит от темпа: когда правильные ответы идут часто, дзынь короткий; если правильного давно не было — длиннее. Темп считается по ответам за последние сутки.</p>
       <label>Сколько держатся таблички: <b id="toastV">${toastMulLabel(c.toastMul)}</b>${mark('toastMul')}
         <input type="range" id="toastMul" min="0.5" max="3" step="0.1" value="${c.toastMul}">
       </label>
@@ -1853,6 +1887,7 @@ function renderSettings(modeId) {
     $('#notifyTest')?.addEventListener('click', async () => { nmsg((await testNotify()) ? 'Отправлено — придёт через 5 секунд.' : 'Нет разрешения на уведомления.'); resched(false); });
   }
   $('#cheerSound').onchange = e => { set('cheerSound', e.target.checked); if (e.target.checked) fanfare(); };
+  $('#dingOn').onchange = e => { set('ding', e.target.checked); if (e.target.checked) ding(0.5); };
   if (!mode) offlineStatus();
   $('#test').onclick = () => {
     const d = $('#diag');

@@ -113,6 +113,7 @@ export const DISC_MODE = {
   scopeOpts: [],
   size: () => DISC.length,
   units: () => DISC.map(s => s.id),
+  unitGroup: k => BY[k]?.f,
   gen(o, key) {
     const s = key ? BY[key] : pick(DISC);
     const ans = ansOf(s);
