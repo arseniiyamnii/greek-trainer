@@ -35,7 +35,7 @@ setInterval(() => { if (document.visibilityState === 'visible') refreshPack(); }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshPack(); });
 
 export function settings() {
-  return Object.assign({ cheer: true, cheerSound: true, toastMul: 1, toastFreq: 1, cheerEvery: 5, cheerGap: 60 }, load('gt.settings', {}));
+  return Object.assign({ cheer: true, cheerSound: true, ding: true, toastMul: 1, toastFreq: 1, cheerEvery: 5, cheerGap: 60 }, load('gt.settings', {}));
 }
 
 export const RARITY = {
@@ -153,6 +153,19 @@ export const fanfare = () => tones([[523, 0, 0.14], [659, 0.12, 0.14], [784, 0.2
 export function ding(dur = 0.5) {
   const d = Math.max(0.12, Math.min(1.6, dur));
   tones([[1568, 0, d], [3136, 0, d * 0.55], [2349, 0.005, d * 0.8]], 'sine', 0.16);
+}
+export function paceDing(key = 'gt.dingLog') {
+  const now = Date.now();
+  const log = load(key, []).filter((t) => now - t < 864e5);
+  const last = log[log.length - 1];
+  const gaps = [];
+  for (let i = 1; i < log.length; i++) { const g = log[i] - log[i - 1]; if (g < 30 * 60e3) gaps.push(g); }
+  gaps.sort((x, y) => x - y);
+  const typical = gaps.length >= 5 ? gaps[gaps.length >> 1] : 10e3;
+  const r = last && now - last < 30 * 60e3 ? Math.min(16, Math.max(0.5, (now - last) / typical)) : 16;
+  log.push(now);
+  save(key, log.slice(-600));
+  ding(0.15 + 0.22 * Math.log2(r / 0.5));
 }
 export const soft = () => tones([[392, 0, 0.22], [523, 0.18, 0.4]], 'sine', 0.14);
 

@@ -2,7 +2,7 @@ import * as G from './greek.js';
 import { LETTERS, DIGRAPHS, WORDS } from './data.js';
 import { VERSION } from './version.js';
 import { FW_MODES } from './fw.js';
-import { cheerRules, ding, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists, readMs, seenInfo, rarityOf, RARITY, pack as cheerPack } from './cheer/cheer.js';
+import { cheerRules, ding, paceDing, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists, readMs, seenInfo, rarityOf, RARITY, pack as cheerPack } from './cheer/cheer.js';
 import { canNotify, canRecognize, recognize, onListen, stopRecognize, canWidget, widgetUpdate } from './native.js';
 import { reschedule, notifyPrefs, notifyPermission, testNotify, notifyPack, hookTaps } from './notify/notify.js';
 
@@ -1091,9 +1091,20 @@ function syncSegs() {
   if (sum) sum.textContent = [...view.querySelectorAll('.seg')].map(seg => [...seg.querySelectorAll('button.on')].map(b => b.textContent.trim()).join(', ')).filter(Boolean).join(' · ');
 }
 
-function markAlsoWrong(key) {
+function markAlsoWrong(key, label) {
   const s = session;
   if (s.mode.units && !s.mode.units(s.opts).includes(key)) return;
+  if (s.exam) {
+    const at = s.exam.queue.indexOf(key, s.exam.i);
+    if (at >= 0) {
+      s.exam.queue.splice(at, 1);
+      s.exam.bad++;
+      s.exam.wrong.push(label || String(key));
+      const st = (stats[s.mode.id] ||= { ok: 0, total: 0 });
+      st.total++;
+      save('gt.stats', stats);
+    }
+  }
   const sc = (items[scopeId(s.mode, s.opts)] ||= {});
   sc[key] = 0;
   save('gt.items', items);
@@ -1121,21 +1132,6 @@ function examOrder(units, group) {
     out.push(a.splice(i, 1)[0]);
   }
   return out;
-}
-
-const DING_KEY = 'gt.dingLog';
-function playDing() {
-  const now = Date.now();
-  const log = load(DING_KEY, []).filter(t => now - t < 864e5);
-  const last = log[log.length - 1];
-  const gaps = [];
-  for (let i = 1; i < log.length; i++) { const g = log[i] - log[i - 1]; if (g < 30 * 60e3) gaps.push(g); }
-  gaps.sort((x, y) => x - y);
-  const typical = gaps.length >= 5 ? gaps[gaps.length >> 1] : 10e3;
-  const r = last && now - last < 30 * 60e3 ? Math.min(16, Math.max(0.5, (now - last) / typical)) : 16;
-  log.push(now);
-  save(DING_KEY, log.slice(-600));
-  ding(0.15 + 0.22 * Math.log2(r / 0.5));
 }
 
 function startExam() {
@@ -1470,12 +1466,12 @@ function grade(ok, given, feedback = true) {
   } else recordItem(s.mode, s.opts, q, ok, given, cheated);
   const reached = ok ? bumpDay() : false;
   const unknown = given === null && !ok;
-  if (ok && cfg().ding) playDing();
+  if (ok && cfg().ding) paceDing();
   if (s.exam && reached) s.exam.reached = reached;
   s.run = cheerRules(cheerState, { ok, unknown, reached: !s.exam && !!reached, quiet: !!s.exam, cfg: cfg(), onReached: () => celebrate(false, reached) });
   save('gt.cheer', cheerState);
   updateScore();
-  if (s.exam && ok === false) { nextQuestion(); return; }
+  if (s.exam && ok === false) { setTimeout(nextQuestion, 0); return; }
   if (feedback) showFeedback(raw, given, cheated);
 }
 
@@ -1591,7 +1587,7 @@ view.addEventListener('click', e => {
     session.picked = wrongPicked[0] || null;
     b.hidden = true;
     grade(ok, ok ? '' : q.choices.filter((c, i) => sel[i]).map(c => c.label).join(', ') || '—');
-    for (const c of wrongPicked) if (c.key !== undefined && c.key !== q.key) markAlsoWrong(c.key);
+    for (const c of wrongPicked) if (c.key !== undefined && c.key !== q.key) markAlsoWrong(c.key, c.whom || c.label);
   } else if (b.dataset.choice !== undefined && b.classList.contains('locked')) {
     if (session.done && cfg().tapNext && $('#nextBtn')) nextQuestion();
   } else if (b.dataset.choice !== undefined && !session.done && q.multi) {
@@ -1601,7 +1597,7 @@ view.addEventListener('click', e => {
     session.picked = c;
     if (!c.ok) b.classList.add('wrong');
     grade(c.ok, c.ok ? '' : c.label);
-    if (!c.ok && c.key !== undefined && c.key !== q.key) markAlsoWrong(c.key);
+    if (!c.ok && c.key !== undefined && c.key !== q.key) markAlsoWrong(c.key, c.whom || c.label);
   }
 });
 

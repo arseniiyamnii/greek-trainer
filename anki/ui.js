@@ -6,7 +6,7 @@ import { accounts, account, saveAccounts, updateAccount, getCol, putCol, deleteA
 import { readPackage, writePackage } from './pkg.js';
 import * as droid from './droid.js';
 import { logTime, timeLine, forecastLine, fastTimer, fastPrefsHtml, bindFastPrefs, markAgain, againToday } from './stats.js';
-import { cheerer, celebrateCard, pickCelebrate, settings as cheerBase } from '../cheer/cheer.js';
+import { cheerer, celebrateCard, pickCelebrate, paceDing, settings as cheerBase } from '../cheer/cheer.js';
 
 const CHEER_KEY = 'gt.anki.cheerCfg';
 const STEP_SETS = { rare: [10, 25, 50, 100, 150, 200, 300, 400, 500], ten: 'every10', five: 'every5', off: [] };
@@ -19,7 +19,7 @@ function ankiCheerCfg() {
   return c;
 }
 const ankiCheer = cheerer('gt.anki.cheer');
-const cheerAnswer = (ok) => ankiCheer.answer(ok, { cfg: ankiCheerCfg() });
+const cheerAnswer = (ok) => { if (ok && cheerBase().ding) paceDing('gt.anki.dingLog'); return ankiCheer.answer(ok, { cfg: ankiCheerCfg() }); };
 const progress = () => dispatchEvent(new Event('gt:progress'));
 function deckDone(count, name) {
   if (count && ankiCheerCfg().cheer) celebrateCard(pickCelebrate('deckDone'), { num: count, numLabel: count === 1 ? 'карточка за подход' : count < 5 ? 'карточки за подход' : 'карточек за подход', small: name, cfg: ankiCheerCfg() });
