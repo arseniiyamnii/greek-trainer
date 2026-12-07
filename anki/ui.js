@@ -1003,6 +1003,12 @@ function droidTotal(list) {
   for (const d of list.filter((d) => d.name.split('::').length === top)) { const c = agg(d); t.new += c.new; t.learn += c.learn; t.review += c.review; }
   return t;
 }
+export async function refreshDroidCounts() {
+  if (!droid.plugin()) return false;
+  const list = accounts().filter((a) => a.kind === 'ankidroid');
+  for (const a of list) await droidCounts(a);
+  return list.length > 0;
+}
 async function droidCounts(acc) {
   try {
     const list = droidRoots(await droid.decks(), acc).filter((d) => !d.dyn);

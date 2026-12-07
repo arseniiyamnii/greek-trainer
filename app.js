@@ -936,7 +936,7 @@ const ankiCnt = a => a.counts ? `<i><span class="new">${a.counts.new}</span> · 
 const ankiKind = a => (a.kind === 'ankidroid' ? 'AnkiDroid' : a.builtin ? 'Встроенная колода' : a.kind === 'local' ? 'Из файла' : a.user || '');
 function homeAnkiHtml() {
   const accs = ankiAccounts();
-  return `<section><h2>Anki</h2><div class="tiles">
+  return `<section id="homeAnki"><h2>Anki</h2><div class="tiles">
     ${accs.map(a => `<a class="tile" href="#/anki/${a.id}"><b>🗂 ${esc(a.name)}</b><span>${esc(ankiKind(a))}</span>${ankiCnt(a)}</a>`).join('')}
     ${accs.length ? '' : `<a class="tile add" href="#/anki/new"><b>＋ Подключить</b><span>Встроенная колода «Греческий разговорник» или колода из AnkiDroid</span><i>&nbsp;</i></a>`}
   </div></section>`;
@@ -979,6 +979,12 @@ function renderHome() {
   title.textContent = 'Ελληνικά';
   const groups = [...new Set(MODES.map(m => m.group))];
   const warn = voices.length || !('speechSynthesis' in window) ? '' : `<a class="warn" href="#/settings">Греческий голос пока не найден — открой настройки</a>`;
+  if (ankiAccounts().some(a => a.kind === 'ankidroid')) {
+    import('./anki/ui.js').then(m => m.refreshDroidCounts()).then(ch => {
+      const sec = view.querySelector('#homeAnki');
+      if (ch && sec && route().name === 'home') { sec.outerHTML = homeAnkiHtml(); pushWidget(); }
+    }).catch(() => {});
+  }
   view.innerHTML = warn + overallHtml() + homeAnkiHtml() + groups.map(g => `
     <section><h2>${g}</h2><div class="tiles">
       ${MODES.filter(m => m.group === g).map(m => `
