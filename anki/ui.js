@@ -66,6 +66,7 @@ function attach(id, col) {
   const old = cols.get(id);
   if (old && old !== col) try { old.db.close(); } catch {}
   col.onChange = () => schedulePersist(id);
+  col.newCap = account(id)?.newCap ?? null;
   cols.set(id, col);
   return col;
 }
@@ -88,6 +89,7 @@ function cacheCounts(id) {
     const roots = col.decks().filter((d) => !d.filtered && !d.name.includes('::'));
     const t = { new: 0, learn: 0, review: 0 };
     for (const d of roots) { const c = col.counts(d.id); t.new += c.new; t.learn += c.learn; t.review += c.review; }
+    if (col.newCap != null) t.new = Math.min(t.new, Math.max(0, col.newCap - col.introducedToday()));
     updateAccount(id, { counts: t, countsAt: Date.now(), pending: col.pendingCount() });
   } catch {}
 }
@@ -569,6 +571,7 @@ async function renderStudy(acc, did) {
   const show = async (skip = 0, forceId = 0) => {
     const c = { new: 0, learn: 0, review: 0 };
     for (const r of roots) { const x = col.counts(r); c.new += x.new; c.learn += x.learn; c.review += x.review; }
+    if (col.newCap != null) c.new = Math.min(c.new, Math.max(0, col.newCap - col.introducedToday()));
     let card = forceId ? col.one('select * from cards where id=?', [forceId]) : null;
     for (const r of roots) { if (card) break; card = col.nextCard(r, skip); }
     if (!card) {
@@ -664,6 +667,16 @@ async function renderAdd(acc) {
   };
 }
 
+function newCapHtml(acc, col) {
+  const root = col.decks().find((d) => !d.filtered && !d.name.includes('::'));
+  const own = root ? col.deckConf(root.confId).newPerDay : 20;
+  const cur = acc.newCap ?? null;
+  const opts = [0, 1, 2, 3, 5, 7, 10, 15, 20, 30, 50];
+  if (cur != null && !opts.includes(cur)) opts.push(cur);
+  return `${formRow('Новых карточек в день', `<select id="sNewCap"><option value="" ${cur == null ? 'selected' : ''}>как в настройках колоды (${own} в каждой)</option>${opts.sort((a, b) => a - b).map((n) => `<option value="${n}" ${cur === n ? 'selected' : ''}>${n === 0 ? '0 — только повторение' : `${n} всего`}</option>`).join('')}</select>`)}
+    <p class="hint">Меньше новых — спокойнее темп: повторений со временем тоже станет меньше. Лимит общий на все колоды блока и действует только здесь; при выгрузке в AnkiDroid там остаются его собственные настройки.</p>`;
+}
+
 async function renderSettings(acc) {
   const col = await openCol(acc);
   const web = isWeb(acc);
@@ -673,6 +686,7 @@ async function renderSettings(acc) {
     ${formRow('Название блока', `<input id="sName" value="${esc(acc.name)}">`)}
     ${web ? `<p class="hint">Аккаунт: ${esc(acc.user || '—')} · сервер: ${esc(acc.server || ANKIWEB)}</p>` : ''}
     ${col ? `<label class="row"><input type="checkbox" id="sFsrs" ${col.useFsrs ? 'checked' : ''}> Планировщик FSRS (иначе SM-2)</label>` : ''}
+    ${col ? newCapHtml(acc, col) : ''}
     ${audioPrefsHtml(acc)}
     ${swipePrefsHtml()}
     ${fastPrefsHtml()}
@@ -701,6 +715,12 @@ async function renderSettings(acc) {
   bindFastPrefs(ui.view);
   bindCheerPrefs();
   $('#sFsrs')?.addEventListener('change', (e) => { col.setConfig('fsrs', e.target.checked); col.touch(); });
+  $('#sNewCap')?.addEventListener('change', (e) => {
+    const v = e.target.value === '' ? null : +e.target.value;
+    updateAccount(acc.id, { newCap: v });
+    col.newCap = v;
+    cacheCounts(acc.id);
+  });
   if ($('#eCol')) $('#eCol').onclick = () => exportPkg(acc, 'colpkg', msg);
   $('#eApkg').onclick = () => exportPkg(acc, 'apkg', msg);
   $('#iRep').onclick = () => pickFile(async (file) => {

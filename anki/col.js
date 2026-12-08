@@ -170,7 +170,12 @@ export class Col {
     const introduced = this.val(`select count(distinct r.cid) from revlog r join cards c on c.id=r.cid where c.did in (${ids}) and r.id>=? and r.type=0 and r.lastIvl=0`, [dayStart]);
     const reviewed = this.val(`select count() from revlog r join cards c on c.id=r.cid where c.did in (${ids}) and r.id>=? and r.type=1`, [dayStart]);
     const total = this.val(`select count() from cards where did in (${ids})`);
-    return { learn, review: Math.min(revDue, Math.max(0, conf.revPerDay - reviewed)), new: Math.min(newAvail, Math.max(0, conf.newPerDay - introduced)), total };
+    let fresh = Math.min(newAvail, Math.max(0, conf.newPerDay - introduced));
+    if (this.newCap != null) fresh = Math.min(fresh, Math.max(0, this.newCap - this.introducedToday()));
+    return { learn, review: Math.min(revDue, Math.max(0, conf.revPerDay - reviewed)), new: fresh, total };
+  }
+  introducedToday() {
+    return this.val('select count(distinct cid) from revlog where id>=? and type=0 and lastIvl=0', [this.timing().dayStart]);
   }
 
   nextCard(did, skip = 0) {
