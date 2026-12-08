@@ -608,6 +608,7 @@ async function renderStudy(acc, did) {
     const fresh = !forceId && (card.type === 2 || card.type === 3) && !againToday(`${acc.id}:${card.id}`)
       && !col.val('select 1 from revlog where cid=? and ease=1 and id>=?', [card.id, col.timing().dayStart]);
     const timer = fastTimer(fresh);
+    if (!qs.sounds.length || !autoplayOn(acc, 'front')) timer.read(qs.html);
     const started = Date.now();
     ui.view.innerHTML = `<div class="score"><span class="new">${c.new}</span> · <span class="lrn">${c.learn}</span> · <span class="rev">${c.review}</span>${undo ? '<button class="reflink" id="undo" style="margin-left:auto">↶ Назад</button>' : ''}</div>
       <div class="anki-card" id="face"></div>
@@ -621,6 +622,7 @@ async function renderStudy(acc, did) {
     ui.view.querySelector('#undo')?.addEventListener('click', goBack);
     const reveal = () => {
       face.replaceChildren(cardFrame(as.html, r.css));
+      if (!as.sounds.filter((f) => !frontSounds(r.a).includes(f)).length || !autoplayOn(acc, 'back')) timer.read(as.html, true);
       soundButtons(as.sounds, frontSounds(r.a), say, 'back');
       timer.start();
       const iv = previewIntervals(card, col.ctxFor(card), col.useFsrs);
@@ -1196,6 +1198,7 @@ async function renderDroidStudy(acc, did) {
     }
     const { c, card, css, info, qs, as } = v;
     const timer = fastTimer(!back && v.fresh);
+    if (!qs.sounds.length || !autoplayOn(acc, 'front')) timer.read(qs.html);
     const started = Date.now();
     ui.view.innerHTML = `<div class="score">${total ? `<span class="new">${total.new}</span> · <span class="lrn">${total.learn}</span> · <span class="rev">${total.review}</span>` : ''}<span style="margin-left:auto;display:flex;gap:6px">${backBtn()}<button class="reflink" id="bury">⏭ Отложить</button></span></div>
       <div class="anki-card" id="face"></div>
@@ -1225,6 +1228,7 @@ async function renderDroidStudy(acc, did) {
     ui.view.querySelector('#ankiBack')?.addEventListener('click', goBack);
     const reveal = () => {
       face.replaceChildren(cardFrame(as.html, css));
+      if (!as.sounds.filter((f) => !frontSounds(card.answer).includes(f)).length || !autoplayOn(acc, 'back')) timer.read(as.html, true);
       snd(as.sounds, frontSounds(card.answer), 'back');
       timer.start();
       const good = c.buttons === 4 ? 3 : 2;

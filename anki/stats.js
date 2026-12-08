@@ -58,19 +58,21 @@ export function forecastLine(left, introduced, days = 7, approx = false) {
 }
 
 export function fastCfg() {
-  const c = { on: true, sec: 2, ...load(FAST_KEY, {}) };
+  const c = { on: true, sec: 2, read: 1, ...load(FAST_KEY, {}) };
   c.sec = Math.max(1, Math.min(10, +c.sec || 2));
+  c.read = Math.max(0, Math.min(4, Number.isFinite(+c.read) ? +c.read : 1));
   return c;
 }
 export function setFast(k, v) { save(FAST_KEY, { ...load(FAST_KEY, {}), [k]: v }); }
 
 export function fastTimer(eligible) {
   const c = fastCfg();
-  let at = null;
+  let at = null, extra = 0;
   return {
     on: !!eligible && c.on,
     start() { if (at == null) at = performance.now(); },
-    left() { return at == null ? c.sec * 1000 : Math.max(0, c.sec * 1000 - (performance.now() - at)); },
+    read(html, answer = false) { extra += readTime(html, answer, c.read); },
+    left() { const all = c.sec * 1000 + extra; return at == null ? all : Math.max(0, all - (performance.now() - at)); },
   };
 }
 
@@ -85,6 +87,27 @@ export function againToday(key) {
   return e.day === dayKey() && e.keys.includes(key);
 }
 
+const GREEK = /[\u0370-\u03FF\u1F00-\u1FFF]/;
+function plainText(html, answer) {
+  const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  doc.querySelectorAll('style,script').forEach((e) => e.remove());
+  const hr = answer ? doc.querySelector('hr#answer') : null;
+  if (hr) { let n = hr; const out = []; while ((n = n.nextSibling)) out.push(n.textContent); return out.join(' '); }
+  return doc.body?.textContent || '';
+}
+export function readTime(html, answer = false, mul = fastCfg().read) {
+  if (!mul) return 0;
+  let ms = 0;
+  for (const w of plainText(html, answer).split(/\s+/)) {
+    const letters = [...w].filter((ch) => /[\p{L}\p{N}]/u.test(ch));
+    if (!letters.length) continue;
+    const slow = letters.some((ch) => GREEK.test(ch)) ? 1.5 : 1;
+    ms += (letters.length * 40 + 150) * slow;
+  }
+  return Math.min(15000, Math.round(ms * mul));
+}
+const readLabel = (m) => (+m ? `×${(+m).toFixed(2).replace(/0$/, '').replace('.', ',')} · фраза из 6 слов ≈ ${(readTime('Καλημέρα σας, πώς είστε σήμερα φίλε', false, +m) / 1000).toFixed(1).replace('.', ',')} с` : 'не добавлять');
+
 export function fastPrefsHtml() {
   const c = fastCfg();
   return `<h3>Кнопка «Отлично» на время</h3>
@@ -92,9 +115,13 @@ export function fastPrefsHtml() {
     <label>Таймер: <b id="fastV">${c.sec.toFixed(1).replace('.', ',')} с</b>
       <input type="range" id="fastSec" min="1" max="10" step="0.2" value="${c.sec}">
     </label>
-    <p class="hint">Только для повторений, которые сегодня показаны впервые (не для новых и не для тех, что сегодня уже были «Снова»). Таймер стартует, когда на лицевой стороне доиграл звук, или когда перевернул карточку — что раньше. Пока он идёт, свайп вправо — «Отлично», а «Хорошо» можно нажать кнопкой. Настройка общая для всех блоков Anki.</p>`;
+    <label>Время на чтение, когда нет звука: <b id="fastReadV">${readLabel(c.read)}</b>
+      <input type="range" id="fastRead" min="0" max="4" step="0.25" value="${c.read}">
+    </label>
+    <p class="hint">Только для повторений, которые сегодня показаны впервые (не для новых и не для тех, что сегодня уже были «Снова»). Таймер стартует, когда на лицевой стороне доиграл звук, или когда перевернул карточку — что раньше. Если сторона карточки без звука, к таймеру добавляется время на чтение — тем больше, чем длиннее текст (греческий считается медленнее). Двигай ползунок под свою скорость чтения. Пока таймер идёт, свайп вправо — «Отлично», а «Хорошо» можно нажать кнопкой. Настройка общая для всех блоков Anki.</p>`;
 }
 export function bindFastPrefs(root) {
   root.querySelector('#fastOn').onchange = (e) => setFast('on', e.target.checked);
+  root.querySelector('#fastRead').oninput = (e) => { setFast('read', +e.target.value); root.querySelector('#fastReadV').textContent = readLabel(e.target.value); };
   root.querySelector('#fastSec').oninput = (e) => { setFast('sec', +e.target.value); root.querySelector('#fastV').textContent = `${(+e.target.value).toFixed(1).replace('.', ',')} с`; };
 }
