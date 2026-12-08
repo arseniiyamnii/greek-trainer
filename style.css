@@ -398,3 +398,6 @@ table.disc td:first-child { width: 45%; }
 .tourbtns button, .tourbtns .wide.ghost2 { flex: 1; margin-top: 0; }
 .tourcard a { display: inline-block; margin-top: 12px; }
 .card.upd { margin-bottom: 12px; }
+.toast.held { position: static; transform: none; opacity: 1; width: 100%; margin: 0; padding: 22px 20px; box-shadow: none; }
+.toast.held b { font-size: 26px; }
+.between { display: flex; flex-direction: column; justify-content: center; gap: 18px; min-height: 60vh; cursor: pointer; }

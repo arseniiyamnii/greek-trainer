@@ -13,10 +13,26 @@ const STEP_SETS = { rare: [10, 25, 50, 100, 150, 200, 300, 400, 500], ten: 'ever
 function ankiCheerCfg() {
   let own = {};
   try { own = JSON.parse(localStorage.getItem(CHEER_KEY)) || {}; } catch {}
-  const c = { ...cheerBase(), cheerEvery: 15, cheerGap: 180, steps: 'rare', ...own };
+  const c = { ...cheerBase(), cheerEvery: 15, cheerGap: 180, steps: 'rare', between: true, ...own };
+  if (c.between) c.hold = (el, ms) => { held = { el, ms, at: Date.now() }; };
   const set = STEP_SETS[c.steps] ?? STEP_SETS.rare;
   c.streakAt = Array.isArray(set) ? (n) => set.includes(n) || (set.length > 0 && n > set[set.length - 1] && n % 100 === 0) : set === 'every10' ? (n) => n % 10 === 0 : (n) => n % 5 === 0;
   return c;
+}
+let held = null;
+function betweenCards() {
+  const h = held;
+  held = null;
+  if (!h || Date.now() - h.at > 60000) return null;
+  return new Promise((res) => {
+    let done = false;
+    const go = () => { if (done) return; done = true; clearTimeout(tm); document.onkeydown = null; res(); };
+    ui.view.innerHTML = '<div class="between"><div class="betweenMsg"></div><button class="wide" id="betweenGo">Дальше</button><p class="hint center">нажми в любом месте</p></div>';
+    ui.view.querySelector('.betweenMsg').append(h.el);
+    ui.view.querySelector('.between').addEventListener('click', go);
+    document.onkeydown = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); go(); } };
+    const tm = setTimeout(go, h.ms + 1500);
+  });
 }
 const ankiCheer = cheerer('gt.anki.cheer');
 const cheerAnswer = (ok) => { if (ok && cheerBase().ding) paceDing('gt.anki.dingLog'); return ankiCheer.answer(ok, { cfg: ankiCheerCfg() }); };
@@ -28,6 +44,7 @@ function cheerPrefsHtml() {
   const c = ankiCheerCfg();
   return `<h3>Подбадривание в Anki</h3>
     <label class="row"><input type="checkbox" id="chOn" ${c.cheer ? 'checked' : ''}> Показывать таблички</label>
+    <label class="row"><input type="checkbox" id="chBetween" ${c.between ? 'checked' : ''}> Табличка отдельным экраном между карточками, а не поверх (тестовый режим)</label>
     <label>Таблички за серию «Хорошо» подряд
       <select id="chSteps">${[['rare', '10, 25, 50, 100, 150…'], ['ten', 'каждые 10'], ['five', 'каждые 5'], ['off', 'не показывать']].map(([v, l]) => `<option value="${v}" ${c.steps === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
     </label>
@@ -43,6 +60,7 @@ function bindCheerPrefs() {
   const $ = (q) => ui.view.querySelector(q);
   const set = (k, v) => { let o = {}; try { o = JSON.parse(localStorage.getItem(CHEER_KEY)) || {}; } catch {} o[k] = v; localStorage.setItem(CHEER_KEY, JSON.stringify(o)); };
   $('#chOn').onchange = (e) => set('cheer', e.target.checked);
+  $('#chBetween').onchange = (e) => set('between', e.target.checked);
   $('#chSteps').onchange = (e) => set('steps', e.target.value);
   $('#chEvery').oninput = (e) => { set('cheerEvery', +e.target.value); $('#chEveryV').textContent = e.target.value; ankiCheer.state.next = 0; };
   $('#chGap').oninput = (e) => { set('cheerGap', +e.target.value); $('#chGapV').textContent = `${Math.round(+e.target.value / 60 * 10) / 10} мин`; };
@@ -569,6 +587,7 @@ async function renderStudy(acc, did) {
   let last = 0;
   const goBack = () => { if (!undo) return; col.undo(undo); undo = null; show(0, undoId); };
   const show = async (skip = 0, forceId = 0) => {
+    await betweenCards();
     const c = { new: 0, learn: 0, review: 0 };
     for (const r of roots) { const x = col.counts(r); c.new += x.new; c.learn += x.learn; c.review += x.review; }
     if (col.newCap != null) c.new = Math.min(c.new, Math.max(0, col.newCap - col.introducedToday()));
@@ -1139,6 +1158,7 @@ async function renderDroidStudy(acc, did) {
     return { c, card, css, info, fresh, cat, qs: sounds(await withMedia(acc, card.question)), as: sounds(await withMedia(acc, card.answer)) };
   };
   const show = async (back = null) => {
+    await betweenCards();
     const here = location.hash;
     let v = back, deck, total = null, cur = null;
     try {

@@ -198,13 +198,20 @@ export function toast(ok, run, big, cfg = settings()) {
   t.innerHTML = `<div class="temoji">${big ? '🏆' : ok ? pick(['🎉', '⭐', '👏', '💪', '🌟']) : pick(['🤗', '🌱', '💙', '🙌'])}</div><div>${c.gr
     ? `<b class="greek">${esc(c.gr)}</b><em>«${esc(c.tr)}»</em>`
     : `<b class="joke">${esc(c.ru)}</b>`}${sub ? `<span>${esc(sub)}</span>` : ''}${b ? `<i class="rbadge">${b}</i>` : ''}</div>`;
+  const ms = readMs(c.gr ? [c.gr, c.tr, sub, b] : [c.ru, sub, b], cfg.toastMul * freqMul(c, cfg.toastFreq ?? 1));
+  if (cfg.hold) {
+    t.classList.add('held', 'show');
+    cfg.hold(t, ms);
+    if (cfg.cheerSound) (big ? bigFanfare : ok ? fanfare : soft)();
+    return true;
+  }
   const hidet = () => { t.style.transition = 'opacity .12s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 450); };
   t.addEventListener('pointerdown', hidet, { passive: true });
   t.addEventListener('touchstart', hidet, { passive: true });
   t.addEventListener('click', e => { e.stopPropagation(); t.remove(); });
   document.body.appendChild(t);
   requestAnimationFrame(() => t.classList.add('show'));
-  setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); }, readMs(c.gr ? [c.gr, c.tr, sub, b] : [c.ru, sub, b], cfg.toastMul * freqMul(c, cfg.toastFreq ?? 1)));
+  setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); }, ms);
   if (cfg.cheerSound) (big ? bigFanfare : ok ? fanfare : soft)();
   return true;
 }
