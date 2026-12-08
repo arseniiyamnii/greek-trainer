@@ -716,7 +716,7 @@ function pushWidget() {
   const next = new Date(); next.setDate(next.getDate() + 1);
   widgetUpdate({
     day: k,
-    pwa: { done, goal: dayGoal(), goalNext: dayGoal(next) },
+    pwa: (() => { const t = TIERS.find(t => done < dayGoal(new Date(), t.key)) || TIERS[TIERS.length - 1]; return { done, goal: dayGoal(new Date(), t.key), tier: t.key, base: dayGoal(), goalNext: dayGoal(next) }; })(),
     anki: ankiAccounts().map(a => ({ id: a.id, name: a.name, kind: a.kind, decks: a.decks || [], counts: a.counts || null, countsAt: a.countsAt || 0 })),
   });
 }
