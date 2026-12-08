@@ -1,6 +1,8 @@
 import * as G from './greek.js';
 import { LETTERS, DIGRAPHS, WORDS } from './data.js';
 import { VERSION } from './version.js';
+import { logAnswer, touch as touchActivity, activity, dayTotals, pastDays, actDay, seedFromAnki } from './activity.js';
+seedFromAnki();
 import { FW_MODES } from './fw.js';
 import { cheerRules, ding, paceDing, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists, readMs, seenInfo, rarityOf, RARITY, pack as cheerPack } from './cheer/cheer.js';
 import { canNotify, canRecognize, recognize, onListen, stopRecognize, canWidget, widgetUpdate, isApp, canPortrait, setPortrait, appVersion, checkUpdate, canSelfInstall, installUpdate } from './native.js';
@@ -785,13 +787,14 @@ function overallHtml() {
   const st = streak(), today = days[dayKey()] || 0;
   const fires = TIERS.map(t => { const n = streak(t.key), g = dayGoal(new Date(), t.key); return `<span class="tier" title="${t.name}: ${Math.round(t.frac * 100)}% от среднего">${fireIcon(t.key)} <b>${n}</b> <small>${today >= g ? '✓' : `${today}/${g}`}</small></span>`; }).join('');
   const pctS = `${total > 0 && total < 0.01 ? '<1' : Math.floor(total * 100)}%`;
-  return `<div class="overall">
+  return `<a class="overall" href="#/stats">
     <div class="ovtop"><b>Язык пройден на ${pctS}</b><span>${st} ${plural(st, 'день', 'дня', 'дней')} подряд</span></div>
     <div class="tiers">${fires}</div>
     <div class="bar"><i style="width:${(total * 100).toFixed(1)}%"></i></div>
     <div class="ovday">Сегодня: ${today} из ${dayGoal()} правильных${today >= dayGoal() ? ' ✓ стрик продлён' : ''}</div>
     <div class="ovday">${forecast}</div>
-  </div>`;
+    <div class="ovmore">📊 Вся статистика ›</div>
+  </a>`;
 }
 
 function timeGloss(h, m, spoken) {
@@ -867,6 +870,7 @@ function route() {
   if (h[0] === 'settings') return { name: 'settings', id: MODES.some(m => m.id === h[1]) ? h[1] : null };
   if (h[0] === 'hub') return { name: 'hub' };
   if (h[0] === 'hall') return { name: 'hall' };
+  if (h[0] === 'stats') return { name: 'stats' };
   if (h[0] === 'anki') return { name: 'anki', parts: h.slice(1) };
   return { name: 'home' };
 }
@@ -892,6 +896,7 @@ function render() {
   else if (r.name === 'ref') renderRef(MODES.find(m => m.id === r.id));
   else if (r.name === 'settings') renderSettings(r.id);
   else if (r.name === 'hall') renderHall();
+  else if (r.name === 'stats') renderStats();
   else renderHome();
   window.scrollTo(0, 0);
 }
@@ -1099,6 +1104,7 @@ let parked = null;
 
 function renderMode(mode) {
   title.textContent = mode.title;
+  touchActivity();
   const restored = parked && parked.mode === mode && parked.q && !parked.done ? parked : null;
   parked = null;
   session = restored || { mode, opts: optsFor(mode), ok: 0, total: 0, count: 0, ring: newRing(), ringSize: RING_SIZE, wrongRun: 0, rightRun: 0, slot: 0, seen: {}, q: null, done: false, answered: false };
@@ -1561,6 +1567,7 @@ function grade(ok, given, feedback = true) {
   st.total++;
   if (ok) st.ok++;
   save('gt.stats', stats);
+  logAnswer(s.mode.id, ok);
   if (s.exam) {
     const sc = (items[scopeId(s.mode, s.opts)] ||= {});
     sc[q.key] = ok ? Math.max(sc[q.key] || 0, s.mode.need || 2) : 0;
@@ -1746,7 +1753,7 @@ async function offlineStatus() {
 
 const fmtGap = s => (s === 0 ? 'без ограничения' : `раз в ${s < 60 ? `${s} с` : `${Math.floor(s / 60)} мин${s % 60 ? ` ${s % 60} с` : ''}`}`);
 
-const IO_KEYS = ['gt.settings', 'gt.modeSettings', 'gt.opts', 'gt.stats', 'gt.items', 'gt.days', 'gt.cheer', 'gt.usedMsg', 'gt.progHist', 'gt.msgSeen', 'gt.optsFold', 'gt.refFull'];
+const IO_KEYS = ['gt.settings', 'gt.modeSettings', 'gt.opts', 'gt.stats', 'gt.items', 'gt.days', 'gt.cheer', 'gt.usedMsg', 'gt.progHist', 'gt.msgSeen', 'gt.optsFold', 'gt.refFull', 'gt.activity'];
 function snapshot() {
   const data = {};
   for (const k of IO_KEYS) { const v = load(k, null); if (v !== null) data[k] = v; }
@@ -1799,7 +1806,7 @@ async function importData(text, overrideSettings) {
   const cur = snapshot(), inc = p.data;
   localStorage.setItem('gt.backup', JSON.stringify(cur));
   const next = { ...cur };
-  for (const k of ['gt.items', 'gt.stats', 'gt.days', 'gt.progHist']) if (inc[k]) next[k] = maxMerge(cur[k], inc[k]);
+  for (const k of ['gt.items', 'gt.stats', 'gt.days', 'gt.progHist', 'gt.activity']) if (inc[k]) next[k] = maxMerge(cur[k], inc[k]);
   for (const k of ['gt.settings', 'gt.modeSettings', 'gt.opts']) if (inc[k]) next[k] = fillMerge(cur[k], inc[k], overrideSettings);
   if (inc['gt.cheer']) next['gt.cheer'] = { ...inc['gt.cheer'], ...(cur['gt.cheer'] || {}), run: Math.max(cur['gt.cheer']?.run || 0, inc['gt.cheer'].run || 0) };
   if (isObj(inc['gt.msgSeen'])) {
@@ -1821,6 +1828,9 @@ function collectionHtml() {
 
 function renderHall() {
   title.textContent = 'Зал фраз';
+  view.innerHTML = hallHtml();
+}
+function hallHtml() {
   const cp = cheerPack() || {}, np = notifyPack() || {};
   const groups = [
     ['🎉 Похвала за ответ', cp.praise],
@@ -1853,7 +1863,78 @@ function renderHall() {
     </section>`;
   }).join('');
   const sum = [['c', 'обычные'], ['r', '✨ редкие'], ['e', '💎 легендарные']].map(([k, l]) => `${l} ${total[k][0]}/${total[k][1]}`).join(' · ');
-  view.innerHTML = `<p class="hint">Здесь только те фразы, что уже выпадали. Остальные скрыты, пока не встретишь их сам. ${sum}</p>${html}`;
+  return `<p class="hint">Здесь только те фразы, что уже выпадали. Остальные скрыты, пока не встретишь их сам. ${sum}</p>${html}`;
+}
+
+const fmtMin = ms => {
+  const m = Math.round(ms / 60000);
+  if (ms > 0 && m < 1) return '<1 мин';
+  if (m < 60) return `${m} мин`;
+  return `${Math.floor(m / 60)} ч ${m % 60 ? `${m % 60} мин` : ''}`.trim();
+};
+const fmtNum = v => (v >= 10 || Number.isInteger(v) ? String(Math.round(v)) : v.toFixed(1).replace('.', ','));
+function avgOver(keys, fn, since) {
+  const ks = keys.filter(k => !since || k >= since);
+  if (!ks.length) return null;
+  return ks.reduce((a, k) => a + fn(k), 0) / ks.length;
+}
+function statRow(label, today, fn, since, fmt) {
+  const cells = [['Сегодня', today], ['Вчера', avgOver(pastDays(1), fn, since)], ['Ср. 3 дня', avgOver(pastDays(3), fn, since)], ['Ср. 7 дней', avgOver(pastDays(7), fn, since)]];
+  return `<h3>${label}</h3><div class="stgrid">${cells.map(([l, v], i) => `<div class="stcell${i ? '' : ' now'}"><b>${v == null ? '—' : fmt(v)}</b><small>${l}</small></div>`).join('')}</div>`;
+}
+function renderStats() {
+  title.textContent = 'Статистика';
+  const act = activity();
+  const today = actDay();
+  const tt = k => dayTotals(act[k]);
+  const firstAct = Object.keys(act).sort()[0] || today;
+  const firstDay = Object.keys(days).sort()[0] || today;
+  const accs = ankiAccounts();
+  const accName = id => accs.find(a => a.id === id)?.name || 'Anki';
+  const td = act[today] || {};
+  const modeRows = Object.entries(td.m || {}).sort((a, b) => b[1].ms - a[1].ms).map(([id, b]) => {
+    const m = MODES.find(x => x.id === id);
+    return `<tr><td>${esc(m ? `${m.title}` : id)}<small>${m ? esc(m.group) : ''}</small></td><td>${b.n}</td><td>${b.n ? Math.round(100 * b.ok / b.n) + '%' : ''}</td><td>${fmtMin(b.ms)}</td></tr>`;
+  });
+  const ankiRows = Object.entries(td.a || {}).sort((a, b) => b[1].ms - a[1].ms).map(([id, b]) =>
+    `<tr><td>🗂 ${esc(accName(id))}<small>Anki</small></td><td>${b.n}</td><td>${b.n ? Math.round(100 * b.ok / b.n) + '%' : ''}</td><td>${fmtMin(b.ms)}</td></tr>`);
+  const rows = [...modeRows, ...ankiRows];
+  const chartDays = [today, ...pastDays(13)].reverse();
+  const maxMs = Math.max(60000, ...chartDays.map(k => tt(k).ms));
+  const chart = chartDays.map(k => {
+    const t = tt(k), d = new Date(k + 'T12:00');
+    const h = v => (100 * v / maxMs).toFixed(1);
+    return `<div class="stbar${k === today ? ' now' : ''}" title="${k}: ${fmtMin(t.ms)}"><span>${t.ms ? Math.round(t.ms / 60000) : ''}</span><div class="stcol"><i class="anki" style="height:${h(t.ankiMs)}%"></i><i class="pwa" style="height:${h(t.pwaMs)}%"></i></div><small>${d.getDate()}</small></div>`;
+  }).join('');
+  const ankiCards = accs.map(a => {
+    const b = td.a?.[a.id];
+    const left = a.counts ? a.counts.new + a.counts.learn + a.counts.review : null;
+    const wk = pastDays(7).reduce((s, k) => s + (act[k]?.a?.[a.id]?.n || 0), 0);
+    return `<div class="stanki"><b>🗂 ${esc(a.name)}</b>
+      <span>Осталось на сегодня: ${a.counts ? `<span class="new">${a.counts.new}</span> · <span class="lrn">${a.counts.learn}</span> · <span class="rev">${a.counts.review}</span>${left === 0 ? ' ✓' : ''}` : '—'}</span>
+      <span>Сегодня: ${b ? `${b.n} ${plural(b.n, 'карточка', 'карточки', 'карточек')} · ${fmtMin(b.ms)} · ~${(b.ms / b.n / 1000).toFixed(1).replace('.', ',')} с на карточку` : 'ещё не занимался'}</span>
+      <span>За прошлые 7 дней: ${wk} ${plural(wk, 'карточка', 'карточки', 'карточек')}</span></div>`;
+  }).join('');
+  const allTime = MODES.filter(m => stats[m.id]?.total).map(m => {
+    const s = stats[m.id];
+    return `<tr><td>${esc(m.title)}<small>${esc(m.group)}</small></td><td>${s.total}</td><td>${Math.round(100 * s.ok / s.total)}%</td><td>${progressText(m, optsFor(m))}</td></tr>`;
+  }).join('');
+  const t0 = tt(today);
+  view.innerHTML = overallHtml().replace('<a class="overall" href="#/stats">', '<div class="overall">').replace(/<div class="ovmore">.*?<\/div>\s*<\/a>/s, '</div>')
+    + `<section class="stats">
+      ${statRow('⏱ Время занятий', t0.ms, k => tt(k).ms, firstAct, fmtMin)}
+      ${statRow('✅ Правильных ответов в тренажёре', days[dayKey()] || 0, k => days[k] || 0, firstDay, fmtNum)}
+      ${statRow('🗂 Карточек Anki', t0.ankiN, k => tt(k).ankiN, firstAct, fmtNum)}
+      <p class="hint">Средние считаются по прошлым дням без сегодняшнего, включая дни без занятий. Время — пока идут ответы: паузы дольше минуты не считаются. Время собирается с версии 95, раньше его не было.</p>
+      <h3>📅 Последние 14 дней, минут</h3>
+      <div class="stchart">${chart}</div>
+      <p class="hint center"><span class="lg pwa"></span> тренажёр · <span class="lg anki"></span> Anki</p>
+      <h3>📝 Сегодня</h3>
+      ${rows.length ? `<table class="sttab"><tr><th></th><th>ответов</th><th>верно</th><th>время</th></tr>${rows.join('')}</table>` : '<p class="hint">Сегодня ещё не занимался.</p>'}
+      ${accs.length ? `<h3>🗂 Anki</h3>${ankiCards}` : ''}
+      ${allTime ? `<h3>📚 Тренажёр за всё время</h3><table class="sttab"><tr><th></th><th>ответов</th><th>верно</th><th>выучено</th></tr>${allTime}</table>` : ''}
+    </section>
+    <section><h2>🏛 Зал фраз</h2>${hallHtml()}</section>`;
 }
 
 const freqLabel = v => (+v ? `×${(+v).toFixed(1).replace('.', ',')}` : 'выключен');

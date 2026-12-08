@@ -5,6 +5,7 @@ import { previewIntervals } from './sched.js';
 import { accounts, account, saveAccounts, updateAccount, getCol, putCol, deleteAccountData, getMedia, putMedia, listMedia, clearMedia } from './store.js';
 import { readPackage, writePackage } from './pkg.js';
 import * as droid from './droid.js';
+import { logCard } from '../activity.js';
 import { logTime, timeLine, forecastLine, fastTimer, fastPrefsHtml, bindFastPrefs, markAgain, againToday } from './stats.js';
 import { cheerer, celebrateCard, pickCelebrate, paceDing, settings as cheerBase } from '../cheer/cheer.js';
 
@@ -634,6 +635,7 @@ async function renderStudy(acc, did) {
       undo = col.answer(card, rating, Date.now() - started).undo;
       undoId = card.id;
       logTime(acc.id, Date.now() - started);
+      logCard(acc.id, Date.now() - started, rating > 1);
       if (rating === 1) markAgain(`${acc.id}:${card.id}`);
       if (!forceId) answered++;
       cheerAnswer(rating > 1);
@@ -1219,6 +1221,7 @@ async function renderDroidStudy(acc, did) {
       await flushDroid();
       droidPending = { c, ease, ms: Date.now() - started, view: v };
       logTime(acc.id, Date.now() - started);
+      logCard(acc.id, Date.now() - started, ease > 1);
       if (ease === 1) markAgain(`${acc.id}:${c.nid}:${c.ord}`);
       if (!back) answered++;
       cheerAnswer(ease > 1);
