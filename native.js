@@ -46,11 +46,19 @@ export async function checkUpdate(force = false) {
   const c = cachedUpdate();
   const cur = await appVersion();
   if (!force && c && Date.now() - c.checkedAt < 6 * 3600e3) return c.tag && cur && newer(c.tag, cur) ? { ...c, cur } : null;
-  const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { cache: 'no-store' });
-  if (!r.ok) throw new Error('GitHub: HTTP ' + r.status);
-  const j = await r.json();
-  const apk = (j.assets || []).find((a) => /\.apk$/i.test(a.name));
-  const info = { tag: j.tag_name, url: apk?.browser_download_url || null, page: j.html_url, notes: (j.body || '').slice(0, 600), checkedAt: Date.now() };
+  let info;
+  try {
+    const r = await fetch(new URL('app-release.json', import.meta.url), { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    info = { ...(await r.json()), checkedAt: Date.now() };
+  } catch {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { cache: 'no-store' });
+    if (r.status === 403) throw new Error('GitHub временно ограничил проверки с этого адреса, попробуй через час');
+    if (!r.ok) throw new Error('GitHub: HTTP ' + r.status);
+    const j = await r.json();
+    const apk = (j.assets || []).find((a) => /\.apk$/i.test(a.name));
+    info = { tag: j.tag_name, url: apk?.browser_download_url || null, page: j.html_url, notes: (j.body || '').slice(0, 600), checkedAt: Date.now() };
+  }
   localStorage.setItem(UPD, JSON.stringify(info));
   return info.url && cur && newer(info.tag, cur) ? { ...info, cur } : null;
 }
