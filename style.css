@@ -386,3 +386,15 @@ table.typ td small { font-size: 11px; color: var(--muted); }
 table.disc td:first-child { width: 45%; }
 .tile i span.new { color: #1e6fd9; } .tile i span.lrn { color: #c0392b; } .tile i span.rev { color: #1d8a3a; }
 @media (prefers-color-scheme: dark) { .tile i span.new { color: #6ea8ec; } .tile i span.lrn { color: #f08a82; } .tile i span.rev { color: #5cc98d; } }
+.tour { position: fixed; inset: 0; z-index: 9000; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 18px; }
+.tourcard { background: var(--surface); color: var(--text); border-radius: 18px; padding: 22px 20px 16px; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+.touricon { font-size: 46px; line-height: 1; }
+.tourcard h3 { margin: 10px 0 6px; font-size: 21px; }
+.tourcard p { margin: 0 0 12px; line-height: 1.5; }
+.tourdots { display: flex; gap: 6px; justify-content: center; margin: 6px 0 14px; }
+.tourdots i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .25; }
+.tourdots i.on { opacity: .8; }
+.tourbtns { display: flex; gap: 10px; }
+.tourbtns button, .tourbtns .wide.ghost2 { flex: 1; margin-top: 0; }
+.tourcard a { display: inline-block; margin-top: 12px; }
+.card.upd { margin-bottom: 12px; }

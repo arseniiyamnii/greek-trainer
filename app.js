@@ -3,7 +3,7 @@ import { LETTERS, DIGRAPHS, WORDS } from './data.js';
 import { VERSION } from './version.js';
 import { FW_MODES } from './fw.js';
 import { cheerRules, ding, paceDing, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists, readMs, seenInfo, rarityOf, RARITY, pack as cheerPack } from './cheer/cheer.js';
-import { canNotify, canRecognize, recognize, onListen, stopRecognize, canWidget, widgetUpdate } from './native.js';
+import { canNotify, canRecognize, recognize, onListen, stopRecognize, canWidget, widgetUpdate, isApp, canPortrait, setPortrait, appVersion, checkUpdate, canSelfInstall, installUpdate } from './native.js';
 import { reschedule, notifyPrefs, notifyPermission, testNotify, notifyPack, hookTaps } from './notify/notify.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -34,7 +34,8 @@ function save(key, val) {
   try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
 }
 
-const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, sayEx: true, tapNext: true, swipe: false, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true, ding: true, toastMul: 1, toastFreq: 1, cheerEvery: 5, cheerGap: 60, ringShrink: 5, ringGrow: 3 }, load('gt.settings', {}));
+const settings = Object.assign({ rate: 0.9, voice: '', autoplay: true, sayEx: true, tapNext: true, swipe: false, autoNext: true, autoNextDelay: 0, seqPause: 0.6, waitSpeech: true, varyRepeat: false, cheer: true, cheerSound: true, ding: true, toastMul: 1, toastFreq: 1, cheerEvery: 5, cheerGap: 60, ringShrink: 5, ringGrow: 3, portrait: false }, load('gt.settings', {}));
+if (settings.portrait) setPortrait(true);
 const stats = load('gt.stats', {});
 const items = load('gt.items', {});
 const modeOpts = load('gt.opts', {});
@@ -975,6 +976,106 @@ async function renderAnkiRoute(parts) {
 
 title.addEventListener('click', () => { if (title.classList.contains('switch')) location.hash = '#/hub'; });
 
+const FEEDBACK = 'https://github.com/arseniiyamnii/greek-trainer/issues/new';
+function feedbackUrl(kind, appVer) {
+  const body = `\n\n---\nСайт v${VERSION.n}${appVer ? ` · приложение ${appVer}` : ''} · ${navigator.userAgent}`;
+  return `${FEEDBACK}?labels=${kind === 'bug' ? 'bug' : 'enhancement'}&title=${encodeURIComponent(kind === 'bug' ? 'Ошибка: ' : 'Идея: ')}&body=${encodeURIComponent(body)}`;
+}
+function appSectionHtml() {
+  return `<h2>Приложение</h2>
+      ${canPortrait() ? `<label class="row"><input type="checkbox" id="portrait" ${settings.portrait ? 'checked' : ''}> Только вертикальный экран</label>
+      <p class="hint">Экран не поворачивается, даже если на телефоне включён автоповорот.</p>` : ''}
+      ${isApp() ? `<p class="hint" id="appVer">Версия приложения: …</p>
+      <button class="wide ghost2" id="updCheck">🔄 Проверить обновление приложения</button>
+      <p class="hint" id="updMsg">Приложение само проверяет GitHub раз в несколько часов и показывает кнопку «Обновить» на главном экране. Сайт внутри приложения обновляется сам, без установки.</p>` : ''}
+      <a class="wide btnlink2" href="help.html">📖 Как всё устроено (справка)</a>
+      <button class="wide ghost2" id="tourAgain">👋 Показать знакомство заново</button>
+      <h2>Обратная связь</h2>
+      <a class="wide btnlink2" id="fbBug" href="${feedbackUrl('bug')}" target="_blank" rel="noopener">🐞 Сообщить об ошибке</a>
+      <a class="wide btnlink2" id="fbIdea" href="${feedbackUrl('idea')}" target="_blank" rel="noopener">💡 Предложить идею</a>
+      <p class="hint">Откроется страница GitHub с готовой формой: нужен бесплатный аккаунт GitHub. Версия и устройство подставятся сами — опиши, что случилось или чего хочется.</p>`;
+}
+function bindAppSection($) {
+  $('#portrait')?.addEventListener('change', e => { settings.portrait = e.target.checked; save('gt.settings', settings); setPortrait(e.target.checked); });
+  $('#tourAgain').onclick = () => { localStorage.removeItem('gt.tour'); location.hash = '#/'; setTimeout(() => showTour(true), 50); };
+  appVersion().then(v => {
+    if (!v) return;
+    const el = $('#appVer'); if (el) el.textContent = `Версия приложения: ${v}`;
+    for (const [id, k] of [['#fbBug', 'bug'], ['#fbIdea', 'idea']]) { const a = $(id); if (a) a.href = feedbackUrl(k, v); }
+  });
+  $('#updCheck')?.addEventListener('click', async () => {
+    const m = $('#updMsg');
+    m.textContent = 'Проверяю…';
+    try {
+      const u = await checkUpdate(true);
+      if (!u) { m.textContent = 'Установлена последняя версия.'; return; }
+      m.innerHTML = '';
+      m.append(updateBox(u));
+    } catch (e) { m.textContent = 'Не удалось проверить: ' + e.message; }
+  });
+}
+function updateBox(u) {
+  const box = document.createElement('div');
+  box.className = 'card upd';
+  box.innerHTML = `<b>Доступна новая версия приложения: ${esc(u.tag.replace(/^v/, ''))}</b> <small class="hint">сейчас ${esc(u.cur)}</small>
+    ${u.notes ? `<p class="hint">${esc(u.notes).replace(/\n/g, '<br>')}</p>` : ''}
+    ${canSelfInstall() ? '<button class="wide" data-upd>⬇️ Скачать и установить</button>' : `<a class="wide btnlink" href="${esc(u.page)}" target="_blank" rel="noopener">Открыть страницу загрузки</a>`}
+    <p class="hint" data-updmsg></p>`;
+  const btn = box.querySelector('[data-upd]'), msg = box.querySelector('[data-updmsg]');
+  if (btn) btn.onclick = async () => {
+    btn.disabled = true;
+    msg.textContent = 'Скачиваю…';
+    try {
+      const r = await installUpdate(u.url, p => { msg.textContent = p >= 0 ? `Скачиваю… ${p}%` : 'Скачиваю…'; });
+      if (r?.needPermission) { msg.textContent = 'Разреши «Учёбе» устанавливать приложения (переключатель на открывшемся экране), вернись и нажми ещё раз.'; btn.disabled = false; return; }
+      msg.textContent = 'Скачано. Подтверди установку в окне Android — прогресс сохранится.';
+    } catch (e) { msg.textContent = 'Ошибка: ' + e.message; }
+    btn.disabled = false;
+  };
+  return box;
+}
+function updateBanner() {
+  if (!isApp()) return;
+  checkUpdate().then(u => {
+    const el = view.querySelector('#updBanner');
+    if (!u || !el || route().name !== 'home') return;
+    el.replaceChildren(updateBox(u));
+  }).catch(() => {});
+}
+
+const TOUR = [
+  ['👋', 'Καλώς ήρθες!', 'Это тренажёр греческого для начинающих: короткие упражнения, по нескольку минут в день. Покажу главное за полминуты.'],
+  ['🧩', 'Упражнения', 'Плитки на главном экране — по разделам: служебные слова, алфавит, числа, время. Не читаешь по-гречески — начни с «Алфавит → Буквы», читаешь — с «Служебные слова → Что значит».'],
+  ['🔁', 'Круг и «выучено»', 'Слова крутятся небольшим кругом. Два правильных ответа подряд — слово выучено, приходит новое. «Не знаю» показывает ответ, но слово вернётся чаще. 📝 Экзамен проверяет всю группу разом.'],
+  ['🔥', 'Стрик', 'Каждый день есть норма правильных ответов — от твоего среднего за неделю. Выполнил — огонёк горит. Есть ещё синий и чёрный огоньки для тех, кто держит темп полностью.'],
+  ['🗂', 'Карточки Anki', 'Блок Anki — фразы с интервальным повторением: карточка возвращается, когда начинаешь её забывать. Встроенный «Греческий разговорник» уже готов; можно подключить и свой AnkiDroid.'],
+  ['⚙', 'Настройки и справка', 'Голос, скорость, звуки, напоминания, экспорт прогресса — в ⚙. Там же подробная справка, это знакомство и кнопки «Сообщить об ошибке» и «Предложить идею».'],
+];
+function showTour(force) {
+  if (document.querySelector('.tour')) return;
+  if (!force && localStorage.getItem('gt.tour')) return;
+  let i = 0;
+  const box = document.createElement('div');
+  box.className = 'tour';
+  const done = () => { localStorage.setItem('gt.tour', String(Date.now())); box.remove(); };
+  const draw = () => {
+    const [icon, head, text] = TOUR[i];
+    const last = i === TOUR.length - 1;
+    box.innerHTML = `<div class="tourcard"><div class="touricon">${icon}</div><h3>${head}</h3><p>${text}</p>
+      <div class="tourdots">${TOUR.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
+      <div class="tourbtns">${i ? '<button class="wide ghost2" data-t="prev">Назад</button>' : '<button class="wide ghost2" data-t="skip">Пропустить</button>'}<button class="wide" data-t="${last ? 'end' : 'next'}">${last ? 'Начать' : 'Дальше'}</button></div>
+      ${last ? '<a href="help.html" data-t="help">📖 Открыть подробную справку</a>' : ''}</div>`;
+  };
+  box.addEventListener('click', e => {
+    const t = e.target.closest('[data-t]')?.dataset.t;
+    if (t === 'next') { i++; draw(); }
+    else if (t === 'prev') { i--; draw(); }
+    else if (t === 'skip' || t === 'end' || t === 'help') done();
+  });
+  draw();
+  document.body.append(box);
+}
+
 function renderHome() {
   title.textContent = 'Ελληνικά';
   const groups = [...new Set(MODES.map(m => m.group))];
@@ -985,7 +1086,8 @@ function renderHome() {
       if (ch && sec && route().name === 'home') { sec.outerHTML = homeAnkiHtml(); pushWidget(); }
     }).catch(() => {});
   }
-  view.innerHTML = warn + overallHtml() + homeAnkiHtml() + groups.map(g => `
+  updateBanner();
+  view.innerHTML = warn + '<div id="updBanner"></div>' + overallHtml() + homeAnkiHtml() + groups.map(g => `
     <section><h2>${g}</h2><div class="tiles">
       ${MODES.filter(m => m.group === g).map(m => `
         <a class="tile" href="#/mode/${m.id}"><b>${m.title}</b><span>${m.sub}</span><i>${progressText(m, optsFor(m))}${pct(m.id)}</i></a>`).join('')}
@@ -1824,6 +1926,7 @@ function renderSettings(modeId) {
       </label>
       <button class="wide" id="test">🔊 Проверить голос</button>
       <p class="hint" id="diag"></p>
+      ${mode ? '' : appSectionHtml()}
       ${mode ? '' : `${canNotify() ? `<h2>Напоминания</h2>
       <label class="row"><input type="checkbox" id="notify" ${notifyPrefs().on ? 'checked' : ''}> Напоминать позаниматься</label>
       <label>Во сколько (через запятую)
@@ -1884,6 +1987,7 @@ function renderSettings(modeId) {
   }
   $('#cheerSound').onchange = e => { set('cheerSound', e.target.checked); if (e.target.checked) fanfare(); };
   $('#dingOn').onchange = e => { set('ding', e.target.checked); if (e.target.checked) ding(0.5); };
+  if (!mode) bindAppSection($);
   if (!mode) offlineStatus();
   $('#test').onclick = () => {
     const d = $('#diag');
@@ -1971,6 +2075,7 @@ window.addEventListener('hashchange', () => {
 });
 ensureBuiltin();
 render();
+if (!localStorage.getItem('gt.tour') && !Object.keys(days).length && !Object.keys(stats).length) setTimeout(() => showTour(), 400);
 if (canNotify() && notifyPrefs().on && !localStorage.getItem('gt.notifyAsked')) {
   localStorage.setItem('gt.notifyAsked', '1');
   notifyPermission(true).then(progressChanged);
