@@ -991,7 +991,7 @@ async function renderNewDroid() {
   if (!(await droidGate(ui.view, renderNewDroid))) return;
   let all;
   try { all = await droid.decks(); } catch (e) { ui.view.innerHTML = `<p class="warn">${esc(e.message)}</p><button class="wide ghost2" id="open">Открыть AnkiDroid</button>`; ui.view.querySelector('#open').onclick = droid.openApp; return; }
-  const roots = all.filter((d) => !d.name.includes('::') && !d.dyn);
+  const roots = all.filter((d) => !d.name.includes('::'));
   ui.view.innerHTML = `<div class="settings anki-form">
     ${formRow('Название блока', '<input id="aName" placeholder="Анки греческий" autocomplete="off">')}
     <p>Какие колоды AnkiDroid показывать в этом блоке:</p>
@@ -1027,11 +1027,15 @@ function droidAgg(list) {
   };
   return agg;
 }
-function droidTotal(list) {
-  const top = Math.min(...list.map((d) => d.name.split('::').length));
-  const agg = droidAgg(list);
+function droidTops(list) {
+  const norm = list.filter((d) => !d.dyn);
+  const top = Math.min(...norm.map((d) => d.name.split('::').length));
+  return [...list.filter((d) => d.dyn), ...norm.filter((d) => d.name.split('::').length === top)];
+}
+function droidTotal(list, tops = droidTops(list)) {
+  const agg = droidAgg(list.filter((d) => !d.dyn));
   const t = { new: 0, learn: 0, review: 0 };
-  for (const d of list.filter((d) => d.name.split('::').length === top)) { const c = agg(d); t.new += c.new; t.learn += c.learn; t.review += c.review; }
+  for (const d of tops) { const c = d.dyn ? d : agg(d); t.new += c.new; t.learn += c.learn; t.review += c.review; }
   return t;
 }
 export async function refreshDroidCounts() {
@@ -1042,8 +1046,7 @@ export async function refreshDroidCounts() {
 }
 async function droidCounts(acc) {
   try {
-    const list = droidRoots(await droid.decks(), acc).filter((d) => !d.dyn);
-    const t = droidTotal(list);
+    const t = droidTotal(droidRoots(await droid.decks(), acc));
     updateAccount(acc.id, { counts: t, countsAt: Date.now() });
   } catch {}
 }
@@ -1061,18 +1064,17 @@ async function renderDroidDecks(acc) {
   if (!ui.view.querySelector('.decks')) ui.view.innerHTML = '<p class="hint center">Читаю AnkiDroid…</p>';
   if (!(await droidGate(ui.view, () => renderDroidDecks(acc)))) return;
   let list;
-  try { list = droidRoots(await droid.decks(), acc).filter((d) => !d.dyn); } catch (e) {
+  try { list = droidRoots(await droid.decks(), acc); } catch (e) {
     ui.view.innerHTML = `<p class="warn">${esc(e.message)}</p><button class="wide ghost2" id="open">Открыть AnkiDroid</button>`;
     ui.view.querySelector('#open').onclick = droid.openApp;
     return;
   }
   if (location.hash !== here) return;
-  const top = Math.min(...list.map((d) => d.name.split('::').length));
-  const agg = droidAgg(list);
-  const rows = list.map((d) => {
-    const depth = d.name.split('::').length - top;
-    const c = agg(d);
-    return `<a class="deck" href="#/anki/${acc.id}/study/${d.id}" style="padding-left:${12 + depth * 18}px"><span>${esc(d.name.split('::').pop())}</span><b class="n new">${c.new}</b><b class="n lrn">${c.learn}</b><b class="n rev">${c.review}</b></a>`;
+  const norm = list.filter((d) => !d.dyn);
+  const top = Math.min(...norm.map((d) => d.name.split('::').length));
+  const rows = [...list.filter((d) => d.dyn), ...norm].map((d) => {
+    const depth = d.dyn ? 0 : d.name.split('::').length - top;
+    return `<a class="deck" href="#/anki/${acc.id}/study/${d.id}" style="padding-left:${12 + depth * 18}px"><span>${esc(d.name.split('::').pop())}${d.dyn ? ' <small class="hint">фильтр</small>' : ''}</span><b class="n new">${d.new}</b><b class="n lrn">${d.learn}</b><b class="n rev">${d.review}</b></a>`;
   }).join('');
   const t = droidTotal(list);
   updateAccount(acc.id, { counts: t, countsAt: Date.now() });
@@ -1087,7 +1089,7 @@ async function renderDroidDecks(acc) {
     <p class="hint">Ответы сразу пишутся в AnkiDroid. «Синхр.» запускает синхронизацию AnkiDroid с AnkiWeb — вернись сюда кнопкой «Назад».</p>`;
   ui.view.querySelector('#syncBtn').onclick = () => droid.sync().catch((e) => { ui.view.querySelector('#syncMsg').textContent = 'Ошибка: ' + e.message; });
   ui.view.querySelector('#openAd').onclick = () => droid.openApp();
-  droidForecast(acc, list, top).then((line) => {
+  droidForecast(acc, norm, top).then((line) => {
     if (!line) return;
     updateAccount(acc.id, { forecast: line });
     const el = ui.view.querySelector('#ankiFc');
@@ -1109,8 +1111,9 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 addEventListener('pagehide', () => { flushDroid().catch(() => {}); });
 
 function droidTargets(list, d) {
+  if (d.dyn) return [d];
   const kids = droidKids(list, d);
-  return kids.length ? [...kids.flatMap((x) => droidTargets(list, x)), d] : [d];
+  return kids.length ? [{ ...d, own: true }, ...kids.flatMap((x) => droidTargets(list, x)), d] : [d];
 }
 async function droidCat(c) {
   const s = `nid:${c.nid} card:${+c.ord + 1}`;
@@ -1139,18 +1142,16 @@ async function renderDroidStudy(acc, did) {
     const here = location.hash;
     let v = back, deck, total = null, cur = null;
     try {
-      const list = droidRoots(await droid.decks(), acc).filter((d) => !d.dyn);
-      const top = Math.min(...list.map((d) => d.name.split('::').length));
-      const tops = everything ? list.filter((d) => d.name.split('::').length === top) : list.filter((d) => d.id === String(did));
+      const list = droidRoots(await droid.decks(), acc);
+      const tops = everything ? droidTops(list) : list.filter((d) => d.id === String(did));
       deck = everything ? null : tops[0];
-      const agg = droidAgg(list);
-      total = { new: 0, learn: 0, review: 0 };
-      for (const d of tops) { const x = agg(d); total.new += x.new; total.learn += x.learn; total.review += x.review; }
+      total = droidTotal(list, tops);
       const pc = droidPending?.view?.cat;
       if (pc && total[pc] > 0) total[pc]--;
       const skip = droidPending?.c;
       for (const t of tops.flatMap((d) => droidTargets(list, d))) {
         if (v) break;
+        if (t.own && t.new + t.review === 0) continue;
         const q = await droid.queue(t.id, skip ? 2 : 1);
         const c = q.find((x) => !skip || x.nid !== skip.nid || x.ord !== skip.ord);
         if (c) { cur = t; v = await loadView(c); }
@@ -1229,7 +1230,7 @@ async function renderDroidSettings(acc) {
   ui.title('Настройки · ' + acc.name);
   ui.settings(null);
   let roots = [];
-  try { if (await droid.status().then((s) => s.permission === 'granted')) roots = (await droid.decks()).filter((d) => !d.name.includes('::') && !d.dyn); } catch {}
+  try { if (await droid.status().then((s) => s.permission === 'granted')) roots = (await droid.decks()).filter((d) => !d.name.includes('::')); } catch {}
   ui.view.innerHTML = `<div class="settings anki-form">
     ${formRow('Название блока', `<input id="sName" value="${esc(acc.name)}">`)}
     <p>Колоды AnkiDroid в этом блоке (ничего не выбрано — все):</p>
