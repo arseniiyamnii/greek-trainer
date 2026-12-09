@@ -1129,7 +1129,7 @@ let droidPending = null;
 async function flushDroid() {
   const p = droidPending;
   droidPending = null;
-  if (p) try { await droid.answer(p.c, p.ease, p.ms); } catch (e) { droidPending = p; throw e; }
+  if (p) try { await droid.answer(p.c, p.ease, p.ms, p.rid); } catch (e) { droidPending = p; throw e; }
 }
 addEventListener('hashchange', () => { if (!location.hash.includes('/study/')) flushDroid().catch(() => {}); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushDroid().catch(() => {}); });
@@ -1180,7 +1180,7 @@ async function renderDroidStudy(acc, did) {
         if (t.own && t.new + t.review === 0) continue;
         const q = await droid.queue(t.id, skip ? 2 : 1);
         const c = q.find((x) => !skip || x.nid !== skip.nid || x.ord !== skip.ord);
-        if (c) { cur = t; v = await loadView(c); }
+        if (c) { cur = t; v = await loadView(c); if (v) { v.pos = q.indexOf(c) + 1; v.deck = t.name; v.qids = q.map((x) => `${x.nid}:${x.ord}`); } }
       }
       if (back) v = back;
     } catch (e) {
@@ -1189,7 +1189,7 @@ async function renderDroidStudy(acc, did) {
     }
     if (location.hash !== here) return;
     ui.title(everything ? `Все колоды${cur ? ' · ' + cur.name.split('::').pop() : ''}` : deck ? deck.name.split('::').pop() : acc.name);
-    const goBack = () => { if (droidPending) { const p = droidPending; droidPending = null; droid.trace('back', { k: `${p.c.nid}:${p.c.ord}` }); show(p.view); } };
+    const goBack = () => { if (droidPending) { const p = droidPending; droidPending = null; droid.logPatch(p.rid, { undone: Date.now() }); show(p.view); } };
     if (!v) {
       if (!partied) { partied = true; deckDone(answered, everything ? acc.name : deck?.name.split('::').pop()); droidCounts(acc).then(progress); }
       ui.view.innerHTML = `<div class="card"><div class="mid">🎉</div><p>На сегодня ${everything ? 'во всех колодах' : 'в этой колоде'} всё.</p></div>
@@ -1199,8 +1199,14 @@ async function renderDroidStudy(acc, did) {
       return;
     }
     const { c, card, css, info, qs, as } = v;
-    const recent = droid.traceLog().filter((x) => x.ev === 'ans' && x.k === `${c.nid}:${c.ord}` && x.e > 1 && Date.now() - x.t < 600000);
-    droid.trace(recent.length ? 'repeat' : 'show', { k: `${c.nid}:${c.ord}`, d: cur?.id, back: !!back, cat: v.cat, pend: droidPending ? `${droidPending.c.nid}:${droidPending.c.ord}` : null });
+    const k = `${c.nid}:${c.ord}`;
+    const prev = droid.cardLog().findLast((x) => x.k === k && x.ease);
+    const rid = droid.logShow({
+      k, txt: card.question.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>|\[sound:[^\]]*\]|&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50),
+      deck: v.deck || null, pos: v.pos || null, queue: v.qids || null, cnt: total ? [total.new, total.learn, total.review] : null,
+      cat: v.cat, times: c.times, back: !!back, pend: droidPending ? `${droidPending.c.nid}:${droidPending.c.ord}` : null,
+      again: prev ? Math.round((Date.now() - prev.id) / 1000) : null, prevEase: prev?.ease ?? null,
+    });
     const timer = fastTimer(!back && v.fresh);
     if (!qs.sounds.length || !autoplayOn(acc, 'front')) timer.read(qs.html);
     const started = Date.now();
@@ -1221,7 +1227,8 @@ async function renderDroidStudy(acc, did) {
     };
     const answer = (ease) => act(async () => {
       await flushDroid();
-      droidPending = { c, ease, ms: Date.now() - started, view: v };
+      droidPending = { c, ease, ms: Date.now() - started, view: v, rid };
+      droid.logPatch(rid, { ease, ms: Date.now() - started });
       logTime(acc.id, Date.now() - started);
       logCard(acc.id, Date.now() - started, ease > 1);
       if (ease === 1) markAgain(`${acc.id}:${c.nid}:${c.ord}`);
@@ -1229,7 +1236,7 @@ async function renderDroidStudy(acc, did) {
       cheerAnswer(ease > 1);
       updateAccount(acc.id, { studiedAt: Date.now() });
     });
-    ui.view.querySelector('#bury').onclick = () => act(async () => { await flushDroid(); await droid.bury(c); });
+    ui.view.querySelector('#bury').onclick = () => act(async () => { await flushDroid(); await droid.bury(c, rid); });
     ui.view.querySelector('#ankiBack')?.addEventListener('click', goBack);
     const reveal = () => {
       face.replaceChildren(cardFrame(as.html, css));

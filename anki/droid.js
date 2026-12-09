@@ -5,15 +5,27 @@ export const plugin = () => globalThis.Capacitor?.Plugins?.Content || null;
 
 export class DroidError extends Error {}
 
-const TRACE = 'gt.anki.trace';
-export function trace(ev, o = {}) {
-  try {
-    const a = JSON.parse(localStorage.getItem(TRACE) || '[]');
-    a.push({ t: Date.now(), ev, ...o });
-    localStorage.setItem(TRACE, JSON.stringify(a.slice(-600)));
-  } catch {}
+const LOG = 'gt.anki.cardlog';
+const LOG_MAX = 1000;
+const readLog = () => { try { return JSON.parse(localStorage.getItem(LOG) || '[]'); } catch { return []; } };
+const writeLog = (a) => { try { localStorage.setItem(LOG, JSON.stringify(a.slice(-LOG_MAX))); } catch {} };
+export const cardLog = readLog;
+export function logShow(rec) {
+  const a = readLog();
+  const id = Date.now();
+  a.push({ id, ...rec });
+  writeLog(a);
+  return id;
 }
-export const traceLog = () => { try { return JSON.parse(localStorage.getItem(TRACE) || '[]'); } catch { return []; } };
+export function logPatch(id, o) {
+  if (!id) return;
+  const a = readLog();
+  const r = a.findLast((x) => x.id === id);
+  if (!r) return;
+  Object.assign(r, o);
+  writeLog(a);
+}
+try { localStorage.removeItem('gt.anki.trace'); } catch {}
 const key = (c) => `${c.nid}:${c.ord}`;
 
 function wrap(e) {
@@ -49,7 +61,6 @@ export async function decks() {
 
 export async function queue(did, limit = 1) {
   const rows = await q('schedule', { selection: 'limit=?,deckID=?', selectionArgs: [String(limit), String(did)] });
-  trace('q', { d: did, ids: rows.map((r) => `${r.note_id}:${r.ord}`) });
   return rows.map((r) => {
     let times = [];
     try { times = JSON.parse(r.next_review_times); } catch {}
@@ -66,15 +77,21 @@ export async function card(nid, ord) {
 async function upd(values) {
   try { return (await plugin().update({ uri: `${BASE}/schedule`, values })).count; } catch (e) { throw wrap(e); }
 }
-export async function answer(c, ease, ms) {
-  trace('ans', { k: key(c), e: ease });
+export async function cardState(c) {
+  const s = `nid:${c.nid} card:${+c.ord + 1}`;
+  const has = async (x) => (await countNotes(`${s} ${x}`)) > 0;
+  const cat = await has('is:new') ? 'new' : await has('is:learn') ? 'learn' : await has('is:review') ? 'review' : await has('is:suspended') ? 'suspended' : await has('is:buried') ? 'buried' : '?';
+  return { cat, due: await has('is:due'), today: await has('rated:1') };
+}
+export async function answer(c, ease, ms, rid) {
+  logPatch(rid, { sentAt: Date.now() });
   const n = await upd({ note_id: c.nid, ord: c.ord, answer_ease: String(ease), time_taken: String(Math.max(0, Math.round(ms))) });
-  let due = null;
-  try { due = await countNotes(`nid:${c.nid} card:${+c.ord + 1} is:due`); } catch {}
-  trace('ok', { k: key(c), n, due });
+  let after = null;
+  try { after = await cardState(c); } catch {}
+  logPatch(rid, { applied: n, after });
   return n;
 }
-export const bury = (c) => { trace('bury', { k: key(c) }); return upd({ note_id: c.nid, ord: c.ord, buried: '1' }); };
+export const bury = (c, rid) => { logPatch(rid, { buried: Date.now() }); return upd({ note_id: c.nid, ord: c.ord, buried: '1' }); };
 
 export const openApp = () => plugin().launch({ package: PKG });
 export const sync = () => plugin().launch({ package: PKG, action: `${PKG}.DO_SYNC` });
