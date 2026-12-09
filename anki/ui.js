@@ -1189,7 +1189,7 @@ async function renderDroidStudy(acc, did) {
     }
     if (location.hash !== here) return;
     ui.title(everything ? `Все колоды${cur ? ' · ' + cur.name.split('::').pop() : ''}` : deck ? deck.name.split('::').pop() : acc.name);
-    const goBack = () => { if (droidPending) { const p = droidPending; droidPending = null; show(p.view); } };
+    const goBack = () => { if (droidPending) { const p = droidPending; droidPending = null; droid.trace('back', { k: `${p.c.nid}:${p.c.ord}` }); show(p.view); } };
     if (!v) {
       if (!partied) { partied = true; deckDone(answered, everything ? acc.name : deck?.name.split('::').pop()); droidCounts(acc).then(progress); }
       ui.view.innerHTML = `<div class="card"><div class="mid">🎉</div><p>На сегодня ${everything ? 'во всех колодах' : 'в этой колоде'} всё.</p></div>
@@ -1199,6 +1199,8 @@ async function renderDroidStudy(acc, did) {
       return;
     }
     const { c, card, css, info, qs, as } = v;
+    const recent = droid.traceLog().filter((x) => x.ev === 'ans' && x.k === `${c.nid}:${c.ord}` && x.e > 1 && Date.now() - x.t < 600000);
+    droid.trace(recent.length ? 'repeat' : 'show', { k: `${c.nid}:${c.ord}`, d: cur?.id, back: !!back, cat: v.cat, pend: droidPending ? `${droidPending.c.nid}:${droidPending.c.ord}` : null });
     const timer = fastTimer(!back && v.fresh);
     if (!qs.sounds.length || !autoplayOn(acc, 'front')) timer.read(qs.html);
     const started = Date.now();

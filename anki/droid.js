@@ -5,6 +5,17 @@ export const plugin = () => globalThis.Capacitor?.Plugins?.Content || null;
 
 export class DroidError extends Error {}
 
+const TRACE = 'gt.anki.trace';
+export function trace(ev, o = {}) {
+  try {
+    const a = JSON.parse(localStorage.getItem(TRACE) || '[]');
+    a.push({ t: Date.now(), ev, ...o });
+    localStorage.setItem(TRACE, JSON.stringify(a.slice(-600)));
+  } catch {}
+}
+export const traceLog = () => { try { return JSON.parse(localStorage.getItem(TRACE) || '[]'); } catch { return []; } };
+const key = (c) => `${c.nid}:${c.ord}`;
+
 function wrap(e) {
   const m = String(e?.message || e);
   if (/SecurityException|permission/i.test(m)) return new DroidError('AnkiDroid не дал доступ. Разреши приложению «Учёба» доступ к базе AnkiDroid (кнопка ниже или Настройки Android → Приложения → Учёба → Разрешения).');
@@ -38,6 +49,7 @@ export async function decks() {
 
 export async function queue(did, limit = 1) {
   const rows = await q('schedule', { selection: 'limit=?,deckID=?', selectionArgs: [String(limit), String(did)] });
+  trace('q', { d: did, ids: rows.map((r) => `${r.note_id}:${r.ord}`) });
   return rows.map((r) => {
     let times = [];
     try { times = JSON.parse(r.next_review_times); } catch {}
@@ -54,8 +66,15 @@ export async function card(nid, ord) {
 async function upd(values) {
   try { return (await plugin().update({ uri: `${BASE}/schedule`, values })).count; } catch (e) { throw wrap(e); }
 }
-export const answer = (c, ease, ms) => upd({ note_id: c.nid, ord: c.ord, answer_ease: String(ease), time_taken: String(Math.max(0, Math.round(ms))) });
-export const bury = (c) => upd({ note_id: c.nid, ord: c.ord, buried: '1' });
+export async function answer(c, ease, ms) {
+  trace('ans', { k: key(c), e: ease });
+  const n = await upd({ note_id: c.nid, ord: c.ord, answer_ease: String(ease), time_taken: String(Math.max(0, Math.round(ms))) });
+  let due = null;
+  try { due = await countNotes(`nid:${c.nid} card:${+c.ord + 1} is:due`); } catch {}
+  trace('ok', { k: key(c), n, due });
+  return n;
+}
+export const bury = (c) => { trace('bury', { k: key(c) }); return upd({ note_id: c.nid, ord: c.ord, buried: '1' }); };
 
 export const openApp = () => plugin().launch({ package: PKG });
 export const sync = () => plugin().launch({ package: PKG, action: `${PKG}.DO_SYNC` });
