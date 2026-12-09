@@ -427,3 +427,5 @@ a.overall:active { transform: scale(.99); }
 .sttab td small { display: block; color: var(--muted); font-size: 11px; }
 .stanki { display: flex; flex-direction: column; gap: 3px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 6px; font-size: 14px; }
 
+
+.confuse { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--surface); border: 1px solid var(--bad); font-size: 15px; text-align: left; } .confuse > b { display: block; margin-bottom: 4px; } .confuse > div { padding: 2px 0; } .confuse small { opacity: .6; } .stanki .confuse { margin: 6px 0; }

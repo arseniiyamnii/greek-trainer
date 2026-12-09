@@ -4,6 +4,7 @@ import { VERSION } from './version.js';
 import { logAnswer, touch as touchActivity, activity, dayTotals, pastDays, actDay, seedFromAnki } from './activity.js';
 seedFromAnki();
 import { FW_MODES } from './fw.js';
+import { noteAnswer, groups as confuseGroups, backlog as confuseBacklog, confuseModes, CLEAR_RUN } from './confuse.js';
 import { cheerRules, ding, paceDing, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists, readMs, seenInfo, rarityOf, RARITY, pack as cheerPack } from './cheer/cheer.js';
 import { canNotify, canRecognize, recognize, onListen, stopRecognize, canWidget, widgetUpdate, isApp, canPortrait, setPortrait, appVersion, checkUpdate, canSelfInstall, installUpdate } from './native.js';
 import { reschedule, notifyPrefs, notifyPermission, testNotify, notifyPack, hookTaps } from './notify/notify.js';
@@ -1573,6 +1574,7 @@ function grade(ok, given, feedback = true) {
     sc[q.key] = ok ? Math.max(sc[q.key] || 0, s.mode.need || 2) : 0;
     save('gt.items', items);
   } else recordItem(s.mode, s.opts, q, ok, given, cheated);
+  s.confused = q.choices && !q.multi ? noteAnswer(s.mode.id, q.choices.find(c => c.ok), ok, !ok && s.picked && !s.picked.ok ? [s.picked] : []) : null;
   const reached = ok ? bumpDay() : false;
   const unknown = given === null && !ok;
   if (ok && cfg().ding) paceDing();
@@ -1582,6 +1584,10 @@ function grade(ok, given, feedback = true) {
   updateScore();
   if (s.exam && ok === false) { setTimeout(nextQuestion, 0); return; }
   if (feedback) showFeedback(raw, given, cheated);
+}
+
+function confuseHtml(list) {
+  return `<div class="confuse"><b>🔀 Ты путаешь ${list.length === 2 ? 'эти два' : `эти ${list.length}`}:</b>${list.map(x => `<div><span class="${x.greek ? 'greek' : ''}">${esc(x.whom)}</span> <small>✗${x.bad}</small></div>`).join('')}</div>`;
 }
 
 function showFeedback(ok, given, cheated = false) {
@@ -1596,6 +1602,7 @@ function showFeedback(ok, given, cheated = false) {
       ${greekText ? `<div class="gr greek">${esc(greekText)}</div>` : ''}
       ${q.accentWarn ? '<p class="fwnote">Засчитано, но проверь ударение.</p>' : ''}
       ${ok === false && session.picked && !session.picked.ok && session.picked.whom ? `<p class="whom">Ты выбрал: <b class="greek">${esc(session.picked.whom)}</b></p>` : ''}
+      ${ok === false && session.confused ? confuseHtml(session.confused) : ''}
       ${typeof q.html === 'function' ? q.html() : q.html || ''}
       ${q.say || q.sayAfter ? playButtons() : ''}
       ${ok === null
@@ -1753,7 +1760,7 @@ async function offlineStatus() {
 
 const fmtGap = s => (s === 0 ? 'без ограничения' : `раз в ${s < 60 ? `${s} с` : `${Math.floor(s / 60)} мин${s % 60 ? ` ${s % 60} с` : ''}`}`);
 
-const IO_KEYS = ['gt.settings', 'gt.modeSettings', 'gt.opts', 'gt.stats', 'gt.items', 'gt.days', 'gt.cheer', 'gt.usedMsg', 'gt.progHist', 'gt.msgSeen', 'gt.optsFold', 'gt.refFull', 'gt.activity'];
+const IO_KEYS = ['gt.settings', 'gt.modeSettings', 'gt.opts', 'gt.stats', 'gt.items', 'gt.days', 'gt.cheer', 'gt.usedMsg', 'gt.progHist', 'gt.msgSeen', 'gt.optsFold', 'gt.refFull', 'gt.activity', 'gt.confuse'];
 function snapshot() {
   const data = {};
   for (const k of IO_KEYS) { const v = load(k, null); if (v !== null) data[k] = v; }
@@ -1882,6 +1889,19 @@ function statRow(label, today, fn, since, fmt) {
   const cells = [['Сегодня', today], ['Вчера', avgOver(pastDays(1), fn, since)], ['Ср. 3 дня', avgOver(pastDays(3), fn, since)], ['Ср. 7 дней', avgOver(pastDays(7), fn, since)]];
   return `<h3>${label}</h3><div class="stgrid">${cells.map(([l, v], i) => `<div class="stcell${i ? '' : ' now'}"><b>${v == null ? '—' : fmt(v)}</b><small>${l}</small></div>`).join('')}</div>`;
 }
+function confuseStatsHtml() {
+  const blocks = confuseModes().map(id => {
+    const m = MODES.find(x => x.id === id);
+    const gs = confuseGroups(id), bl = confuseBacklog(id);
+    if (!bl.length) return '';
+    const inG = new Set(gs.flat().map(x => x.id));
+    const rest = bl.filter(x => !inG.has(x.id));
+    return `<div class="stanki"><b>${esc(m ? m.title : id)}</b>${gs.map(g => `<div class="confuse">${g.map(x => `<div><span class="${x.greek ? 'greek' : ''}">${esc(x.whom)}</span> <small>✗${x.bad} · ✓${x.run}/${CLEAR_RUN}</small></div>`).join('')}</div>`).join('')}
+      ${rest.length ? `<details><summary>Ещё ошибки: ${rest.length}</summary>${rest.map(x => `<div><span class="${x.greek ? 'greek' : ''}">${esc(x.whom)}</span> <small>✗${x.bad} · ✓${x.run}/${CLEAR_RUN}</small></div>`).join('')}</details>` : ''}</div>`;
+  }).filter(Boolean);
+  return blocks.length ? `<h3>🔀 Что я путаю</h3><p class="hint">Ошибки в заданиях с выбором ответа. Если путаешь одно и то же дважды, варианты собираются в группу. Ответ уходит из списка после ${CLEAR_RUN} верных подряд.</p>${blocks.join('')}` : '';
+}
+
 function renderStats() {
   title.textContent = 'Статистика';
   const act = activity();
@@ -1932,6 +1952,7 @@ function renderStats() {
       <h3>📝 Сегодня</h3>
       ${rows.length ? `<table class="sttab"><tr><th></th><th>ответов</th><th>верно</th><th>время</th></tr>${rows.join('')}</table>` : '<p class="hint">Сегодня ещё не занимался.</p>'}
       ${accs.length ? `<h3>🗂 Anki</h3>${ankiCards}` : ''}
+      ${confuseStatsHtml()}
       ${allTime ? `<h3>📚 Тренажёр за всё время</h3><table class="sttab"><tr><th></th><th>ответов</th><th>верно</th><th>выучено</th></tr>${allTime}</table>` : ''}
     </section>
     <section><h2>🏛 Зал фраз</h2>${hallHtml()}</section>`;
