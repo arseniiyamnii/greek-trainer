@@ -50,8 +50,10 @@ export async function requestAccess() {
   return (await plugin().requestAnkiPermission()).permission;
 }
 
+let deckIds = [];
 export async function decks() {
   const rows = await q('decks');
+  deckIds = rows.map((r) => String(r.deck_id));
   return rows.map((r) => {
     let c = [0, 0, 0];
     try { c = JSON.parse(r.deck_count); } catch {}
@@ -83,8 +85,22 @@ export async function cardState(c) {
   const cat = await has('is:new') ? 'new' : await has('is:learn') ? 'learn' : await has('is:review') ? 'review' : await has('is:suspended') ? 'suspended' : await has('is:buried') ? 'buried' : '?';
   return { cat, due: await has('is:due'), today: await has('rated:1') };
 }
+async function selectDeck(id) {
+  try { return (await plugin().update({ uri: `${BASE}/selected_deck`, values: { deck_id: String(id) } })).count; } catch (e) { throw wrap(e); }
+}
+async function resetQueue() {
+  const cur = String((await q('selected_deck'))[0]?.deck_id ?? '');
+  if (!deckIds.length) await decks();
+  const alt = deckIds.find((x) => x !== cur);
+  if (!cur || !alt) return false;
+  await selectDeck(alt);
+  await selectDeck(cur);
+  return true;
+}
 export async function answer(c, ease, ms, rid) {
-  logPatch(rid, { sentAt: Date.now() });
+  let reset = null;
+  try { reset = await resetQueue(); } catch (e) { reset = String(e.message || e).slice(0, 80); }
+  logPatch(rid, { sentAt: Date.now(), reset });
   const n = await upd({ note_id: c.nid, ord: c.ord, answer_ease: String(ease), time_taken: String(Math.max(0, Math.round(ms))) });
   let after = null;
   try { after = await cardState(c); } catch {}
