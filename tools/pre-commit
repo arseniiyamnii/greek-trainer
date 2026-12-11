@@ -1,0 +1,11 @@
+#!/bin/sh
+v=$(node -p "require('./course.json').version")
+echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "course.json: version '$v' не в формате X.Y.Z"; exit 1; }
+prev=$(git show HEAD:course.json 2>/dev/null | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version" 2>/dev/null)
+code=$(git diff --cached --name-only | grep -vE '\.md$|^tools/' | head -1)
+if [ -n "$code" ] && [ "$prev" = "$v" ]; then
+  echo "Изменены файлы курса, но version в course.json осталась $v. Подними patch, minor или major."
+  exit 1
+fi
+sed -i "s/^const CACHE = .*/const CACHE = 'gt-$v';/" sw.js
+git add sw.js

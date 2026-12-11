@@ -1,8 +1,17 @@
-const CACHE = 'gt-v104';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'greek.js', 'data.js', 'fw.js', 'func.js', 'fwmem.js', 'disc.js', 'help.html', 'cheer/cheer.js', 'cheer/lib.js', 'cheer/pack.json', 'native.js', 'activity.js', 'confuse.js', 'notify/notify.js', 'notify/pack.json', 'version.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'gt-1.0.0';
+const CORE = new URL('../study-core/', location.href).href;
+const OWN = ['./', 'index.html', 'course.json', 'lang.js', 'strings.json', 'help.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'app-release.json'];
+
+async function precache() {
+  const c = await caches.open(CACHE);
+  const course = await (await fetch('course.json', { cache: 'no-cache' })).json();
+  const own = [...OWN, ...Object.values(course.data || {}), ...Object.values(course.packs || {})];
+  const core = await (await fetch(new URL('core/1/files.json', CORE), { cache: 'no-cache' })).json();
+  await c.addAll([...own, ...core.map(f => new URL(f, CORE).href)]);
+}
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(precache().then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {

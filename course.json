@@ -1,0 +1,267 @@
+{
+  "id": "greek-trainer",
+  "version": "1.0.0",
+  "name": "Ελληνικά",
+  "core": "^1.0.0",
+  "lang": "lang.js",
+  "langApi": "^1.0.0",
+  "uiLang": "ru",
+  "strings": "strings.json",
+  "data": {
+    "alphabet": "content/alphabet.json",
+    "words": "content/words.json",
+    "tables": "content/tables.json",
+    "traps": "content/traps.json",
+    "disc": "content/disc.json",
+    "texts": "content/texts.json"
+  },
+  "packs": {
+    "cheer": "cheer/pack.json",
+    "notify": "notify/pack.json"
+  },
+  "deck": {
+    "url": "deck/phrasebook.apkg",
+    "name": "Греческий разговорник"
+  },
+  "help": "help.html",
+  "release": "app-release.json",
+  "feedback": "https://github.com/arseniiyamnii/greek-trainer/issues/new",
+  "exercises": [
+    {
+      "id": "letters",
+      "module": "letters@^1.0.0",
+      "group": "Алфавит",
+      "title": "Буквы",
+      "sub": "буква → звук",
+      "weight": 2
+    },
+    {
+      "id": "letterNames",
+      "module": "letter-names@^1.0.0",
+      "group": "Алфавит",
+      "title": "Названия букв",
+      "sub": "слушай → выбери букву",
+      "weight": 1
+    },
+    {
+      "id": "digraphs",
+      "module": "digraphs@^1.0.0",
+      "group": "Алфавит",
+      "title": "Сочетания",
+      "sub": "ου, μπ, ντ, αυ…",
+      "weight": 1
+    },
+    {
+      "id": "digraphSounds",
+      "module": "digraph-sounds@^1.0.0",
+      "group": "Алфавит",
+      "title": "Сочетания на слух",
+      "sub": "слушай звук и слово → выбери",
+      "weight": 1
+    },
+    {
+      "id": "reading",
+      "module": "reading@^1.0.0",
+      "group": "Алфавит",
+      "title": "Чтение",
+      "sub": "вывески, меню, города",
+      "weight": 3
+    },
+    {
+      "id": "numbers",
+      "module": "numbers@^1.0.0",
+      "group": "Числа",
+      "title": "Числа",
+      "sub": "от нуля до 10 миллионов",
+      "weight": 20
+    },
+    {
+      "id": "prices",
+      "module": "prices@^1.0.0",
+      "group": "Числа",
+      "title": "Цены",
+      "sub": "евро и центы"
+    },
+    {
+      "id": "phone",
+      "module": "phone@^1.0.0",
+      "group": "Числа",
+      "title": "Телефоны",
+      "sub": "парами: 99 12 34 56"
+    },
+    {
+      "id": "time",
+      "module": "time@^1.0.0",
+      "group": "Время",
+      "title": "Время",
+      "sub": "и τέταρτο, παρά, μισή",
+      "weight": 5
+    },
+    {
+      "id": "dates",
+      "module": "dates@^1.0.0",
+      "group": "Время",
+      "title": "Даты",
+      "sub": "πέντε Μαρτίου → 5.3",
+      "weight": 4
+    },
+    {
+      "id": "calendar",
+      "module": "calendar@^1.0.0",
+      "group": "Время",
+      "title": "Дни и месяцы",
+      "sub": "слушай → выбери",
+      "weight": 1
+    },
+    {
+      "id": "fwMean",
+      "module": "word-meaning@^1.0.0",
+      "group": "Служебные слова",
+      "title": "Что значит",
+      "sub": "греческое слово → смысл",
+      "weight": 15
+    },
+    {
+      "id": "fwGreek",
+      "module": "word-translate@^1.0.0",
+      "group": "Служебные слова",
+      "title": "Как сказать",
+      "sub": "смысл → греческое слово",
+      "weight": 12
+    },
+    {
+      "id": "fwListen",
+      "module": "word-listen@^1.0.0",
+      "group": "Служебные слова",
+      "title": "Слова на слух",
+      "sub": "слово и фраза → выбери",
+      "weight": 8
+    },
+    {
+      "id": "fwGap",
+      "module": "word-gap@^1.0.0",
+      "group": "Служебные слова",
+      "title": "Вставь слово",
+      "sub": "фраза с пропуском",
+      "weight": 12
+    },
+    {
+      "id": "fwDisc",
+      "module": "word-choose@^1.0.0",
+      "group": "Служебные слова",
+      "title": "Ладно, конечно, точно",
+      "sub": "хорошо / ладно / конечно / точно по ситуации"
+    },
+    {
+      "id": "fwTraps",
+      "module": "word-traps@^1.0.0",
+      "group": "Служебные слова",
+      "title": "Ловушки",
+      "sub": "πού/που, πώς/πως, με…",
+      "weight": 3
+    },
+    {
+      "id": "tblFill",
+      "module": "table-cell@^1.0.0",
+      "group": "Служебные слова",
+      "title": "Таблицы: клетка",
+      "sub": "заполни пустую клетку",
+      "weight": 4
+    },
+    {
+      "id": "tblPick",
+      "module": "table-form@^1.0.0",
+      "group": "Служебные слова",
+      "title": "Таблицы: форма",
+      "sub": "выбери форму в фразе",
+      "weight": 4
+    },
+    {
+      "id": "tblWhat",
+      "module": "table-what@^1.0.0",
+      "group": "Служебные слова",
+      "title": "Таблицы: что за форма",
+      "sub": "род, число, падеж, лицо",
+      "weight": 4
+    },
+    {
+      "id": "tblType",
+      "module": "table-row@^1.0.0",
+      "group": "Служебные слова",
+      "title": "Таблицы: напиши ряд",
+      "sub": "впиши строку или столбец",
+      "weight": 6
+    },
+    {
+      "id": "spNumbers",
+      "module": "speak@^1.0.0",
+      "needs": "recognize",
+      "group": "Говорение 🎤",
+      "title": "Скажи число",
+      "sub": "видишь цифры → говоришь",
+      "base": "numbers",
+      "fix": {
+        "step": 1
+      },
+      "alts": "key",
+      "keyed": true,
+      "optionsFrom": {
+        "keys": [
+          "range"
+        ],
+        "values": {
+          "range": [
+            "100",
+            "1000",
+            "1e4",
+            "1e6"
+          ]
+        }
+      }
+    },
+    {
+      "id": "spTime",
+      "module": "speak@^1.0.0",
+      "needs": "recognize",
+      "group": "Говорение 🎤",
+      "title": "Скажи время",
+      "sub": "и τέταρτο, παρά, μισή",
+      "base": "time",
+      "fix": {
+        "style": "spoken"
+      },
+      "alts": "digits"
+    },
+    {
+      "id": "spDates",
+      "module": "speak@^1.0.0",
+      "needs": "recognize",
+      "group": "Говорение 🎤",
+      "title": "Скажи дату",
+      "sub": "5 марта → πέντε Μαρτίου",
+      "base": "dates",
+      "alts": "date"
+    },
+    {
+      "id": "spWords",
+      "module": "speak@^1.0.0",
+      "needs": "recognize",
+      "group": "Говорение 🎤",
+      "title": "Скажи слово",
+      "sub": "смысл → греческое слово вслух",
+      "base": "fwGreek",
+      "fix": {
+        "ans": "pick"
+      },
+      "alts": "accept",
+      "fuzzy": true,
+      "sayExOpt": true,
+      "optionsFrom": {
+        "keys": [
+          "lvl",
+          "cat"
+        ]
+      }
+    }
+  ]
+}
