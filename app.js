@@ -714,7 +714,16 @@ function ankiDone() {
   return ankiAccounts().filter(a => a.studiedAt && Date.now() - a.studiedAt < 7 * 864e5)
     .every(a => a.countsAt && dayKey(new Date(a.countsAt)) === today && a.counts && a.counts.new + a.counts.learn + a.counts.review === 0);
 }
+function publishStatus() {
+  try {
+    const all = JSON.parse(localStorage.getItem('study.status') || '{}');
+    const anki = ankiAccounts().filter(a => a.counts).reduce((n, a) => n + a.counts.new + a.counts.learn + a.counts.review, 0);
+    all[new URL('./', location.href).href] = { name: 'Ελληνικά', done: days[dayKey()] || 0, goal: dayGoal(), streak: streak(), anki: ankiAccounts().some(a => a.counts) ? anki : null, at: Date.now() };
+    localStorage.setItem('study.status', JSON.stringify(all));
+  } catch {}
+}
 function pushWidget() {
+  publishStatus();
   if (!canWidget()) return;
   const k = dayKey(), done = days[k] || 0;
   const next = new Date(); next.setDate(next.getDate() + 1);
@@ -2176,6 +2185,10 @@ window.addEventListener('hashchange', () => {
   render();
 });
 ensureBuiltin();
+{
+  const hub = localStorage.getItem('study.hub'), b = $('#hubBtn');
+  if (hub && b) { b.href = `${hub}?home`; b.hidden = false; b.addEventListener('click', publishStatus); }
+}
 render();
 if (!localStorage.getItem('gt.tour') && !Object.keys(days).length && !Object.keys(stats).length) setTimeout(() => showTour(), 400);
 if (canNotify() && notifyPrefs().on && !localStorage.getItem('gt.notifyAsked')) {
