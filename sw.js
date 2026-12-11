@@ -1,5 +1,5 @@
-const CACHE = 'gt-v103';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'greek.js', 'data.js', 'fw.js', 'func.js', 'fwmem.js', 'disc.js', 'help.html', 'cheer/cheer.js', 'cheer/pack.json', 'native.js', 'activity.js', 'confuse.js', 'notify/notify.js', 'notify/pack.json', 'version.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'gt-v104';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'greek.js', 'data.js', 'fw.js', 'func.js', 'fwmem.js', 'disc.js', 'help.html', 'cheer/cheer.js', 'cheer/lib.js', 'cheer/pack.json', 'native.js', 'activity.js', 'confuse.js', 'notify/notify.js', 'notify/pack.json', 'version.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

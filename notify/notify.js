@@ -1,5 +1,6 @@
 import { canNotify, notifier } from '../native.js';
 import { pickMsg, rarityOf, msgOn } from '../cheer/cheer.js';
+import { withLibs, refreshLibs, onLibs, NOTIFY_SLOTS } from '../cheer/lib.js';
 
 const PACK_URL = new URL('./pack.json', import.meta.url).href;
 const PACK_KEY = 'gt.notify.pack';
@@ -9,12 +10,16 @@ const DAYS_AHEAD = 3;
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
-let pack = load(PACK_KEY, null);
+let own = load(PACK_KEY, null);
+let pack = withLibs(own, NOTIFY_SLOTS);
+onLibs(() => { pack = withLibs(own, NOTIFY_SLOTS); });
 async function refreshPack() {
+  const libs = refreshLibs();
   try {
     const r = await fetch(PACK_URL, { cache: 'no-cache' });
-    if (r.ok) { pack = await r.json(); save(PACK_KEY, pack); }
+    if (r.ok) { own = await r.json(); save(PACK_KEY, own); pack = withLibs(own, NOTIFY_SLOTS); }
   } catch {}
+  await libs;
   return pack;
 }
 

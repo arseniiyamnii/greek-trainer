@@ -1,3 +1,5 @@
+import { withLibs, refreshLibs, onLibs, CHEER_SLOTS } from './lib.js';
+
 const PACK_URL = new URL('./pack.json', import.meta.url).href;
 const PACK_KEY = 'gt.cheer.pack';
 const PACK_CHECK = 'gt.cheer.packChecked';
@@ -9,25 +11,34 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
-let current = load(PACK_KEY, null);
+let own = load(PACK_KEY, null);
+let current = withLibs(own, CHEER_SLOTS);
 const listeners = new Set();
+const rebuild = () => {
+  current = withLibs(own, CHEER_SLOTS);
+  listeners.forEach((fn) => { try { fn(current); } catch {} });
+};
+onLibs(rebuild);
 
 export const pack = () => current;
 export const onPack = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 
 export async function refreshPack(force = false) {
   if (!force && Date.now() - (load(PACK_CHECK, 0) || 0) < REFRESH_MS && current) return current;
+  const libs = refreshLibs();
   try {
     const r = await fetch(PACK_URL, { cache: 'no-cache' });
-    if (!r.ok) return current;
-    const p = await r.json();
-    save(PACK_CHECK, Date.now());
-    if (JSON.stringify(p) !== JSON.stringify(current)) {
-      current = p;
-      save(PACK_KEY, p);
-      listeners.forEach((fn) => { try { fn(p); } catch {} });
+    if (r.ok) {
+      const p = await r.json();
+      save(PACK_CHECK, Date.now());
+      if (JSON.stringify(p) !== JSON.stringify(own)) {
+        own = p;
+        save(PACK_KEY, p);
+        rebuild();
+      }
     }
   } catch {}
+  await libs;
   return current;
 }
 export const packReady = refreshPack(true);
@@ -66,7 +77,25 @@ const recent = load('gt.msgRecent', {});
 const texts = load('gt.msgText', {});
 const textOf = (m) => { const o = typeof m === 'string' ? { ru: m } : { ...m }; delete o._k; return o; };
 export const seenTexts = () => texts;
+export function applyWas(lists) {
+  let changed = false;
+  for (const l of lists) for (const m of l || []) {
+    if (!m?.k || !Array.isArray(m.was)) continue;
+    for (const w of m.was) {
+      if (w === m.k) continue;
+      if (seen[w]) {
+        const a = seen[m.k], b = seen[w];
+        seen[m.k] = a ? [Math.max(a[0], b[0]), a[1] + b[1]] : b;
+        delete seen[w];
+        changed = true;
+      }
+      if (texts[w]) { delete texts[w]; changed = true; }
+    }
+  }
+  if (changed) { save('gt.msgSeen', seen); save('gt.msgText', texts); }
+}
 export function rememberSeen(lists) {
+  applyWas(lists);
   let changed = false;
   for (const l of lists) for (const m of l || []) {
     const k = msgKey(m);

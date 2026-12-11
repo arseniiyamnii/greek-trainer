@@ -7,6 +7,7 @@ import { FW_MODES } from './fw.js';
 import { noteAnswer, groups as confuseGroups, backlog as confuseBacklog, confuseModes, CLEAR_RUN } from './confuse.js';
 import { cheerRules, ding, paceDing, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists, readMs, seenInfo, rarityOf, RARITY, msgKey, rememberSeen, seenTexts, packReady, topicOn, pack as cheerPack } from './cheer/cheer.js';
 import { canNotify, canRecognize, recognize, onListen, stopRecognize, canWidget, widgetUpdate, isApp, canPortrait, setPortrait, appVersion, checkUpdate, canSelfInstall, installUpdate } from './native.js';
+import { LIB_DEFAULT, libUrls, libInfo, touchLibs, refreshLibs } from './cheer/lib.js';
 import { reschedule, notifyPrefs, notifyPermission, testNotify, notifyPack, hookTaps } from './notify/notify.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -1834,18 +1835,25 @@ function collectionHtml() {
 
 function renderCards() {
   title.textContent = 'Выбор карточек';
-  const cp = cheerPack() || {}, np = notifyPack() || {};
-  const names = { ...(np.topics || {}), ...(cp.topics || {}) };
-  const count = {};
-  for (const m of [...allLists(cp), ...allLists(np)].flat()) for (const t of m?.t || []) count[t] = (count[t] || 0) + 1;
-  const paths = Object.keys(names);
-  const roots = paths.filter(p => !p.includes('/'));
-  const kids = r => paths.filter(p => p.startsWith(`${r}/`));
   const off = () => settings.topicsOff || [];
   const n = k => `${k} ${plural(k, 'карточка', 'карточки', 'карточек')}`;
+  let roots, kids, names, count;
+  const scan = () => {
+    const cp = cheerPack() || {}, np = notifyPack() || {};
+    names = { ...(np.topics || {}), ...(cp.topics || {}) };
+    count = {};
+    for (const m of [...allLists(cp), ...allLists(np)].flat()) for (const t of m?.t || []) count[t] = (count[t] || 0) + 1;
+    const paths = Object.keys(names).filter(p => count[p] || Object.keys(names).some(q => q.startsWith(`${p}/`) && count[q]));
+    roots = paths.filter(p => !p.includes('/'));
+    kids = r => paths.filter(p => p.startsWith(`${r}/`));
+  };
+  const libOn = () => libUrls().includes(LIB_DEFAULT);
   const draw = () => {
+    scan();
     const o = off();
-    view.innerHTML = `<p class="hint">Какие таблички и напоминания показывать. Выключенные не выпадают, но уже открытые остаются в зале фраз. Карточка с двумя темами, например аниме и греческий, выпадает, только если включены обе.</p>
+    const lib = libInfo(LIB_DEFAULT);
+    view.innerHTML = `<section class="cards"><h2>Библиотеки</h2><label class="row"><input type="checkbox" data-lib ${libOn() ? 'checked' : ''}> <b>${esc(lib?.name || 'Общая библиотека табличек')}</b></label><p class="hint">Аниме, факты и общие фразы. Лежит отдельно: <a href="https://github.com/arseniiyamnii/study-notifications" target="_blank" rel="noopener">study-notifications</a>.</p></section>
+      <h2>Темы</h2><p class="hint">Какие таблички и напоминания показывать. Выключенные не выпадают, но уже открытые остаются в зале фраз. Карточка с двумя темами, например аниме и греческий, выпадает, только если включены обе.</p>
       ${roots.map(r => {
         const ks = kids(r);
         if (!ks.length) return `<section class="cards"><label class="row"><input type="checkbox" data-t="${esc(r)}" ${topicOn(r, o) ? 'checked' : ''}> <b>${esc(names[r])}</b> <small>${n(count[r] || 0)}</small></label></section>`;
@@ -1865,6 +1873,14 @@ function renderCards() {
   };
   view.onchange = e => {
     const x = e.target;
+    if ('lib' in x.dataset) {
+      settings.phraseLibs = x.checked ? [LIB_DEFAULT] : [];
+      save('gt.settings', settings);
+      touchLibs();
+      refreshLibs().then(() => { draw(); progressChanged(); });
+      draw();
+      return;
+    }
     if (x.dataset.g) set(kids(x.dataset.g), x.checked);
     else if (x.dataset.t) set([x.dataset.t], x.checked);
   };
