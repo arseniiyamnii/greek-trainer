@@ -51,6 +51,7 @@ const rarities = () => {
 export const rarityOf = (m) => (m && typeof m === 'object' && RARITY[m.r] ? m.r : 'c');
 export const msgKey = (m) => {
   if (m?._k) return m._k;
+  if (m?.k) return m.k;
   const t = typeof m === 'string' ? m : [m?.title, m?.body, m?.gr, m?.ru].filter(Boolean).join('|');
   let h = 5381;
   for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
@@ -59,6 +60,17 @@ export const msgKey = (m) => {
 
 const seen = load('gt.msgSeen', {});
 const recent = load('gt.msgRecent', {});
+const texts = load('gt.msgText', {});
+const textOf = (m) => { const o = typeof m === 'string' ? { ru: m } : { ...m }; delete o._k; return o; };
+export const seenTexts = () => texts;
+export function rememberSeen(lists) {
+  let changed = false;
+  for (const l of lists) for (const m of l || []) {
+    const k = msgKey(m);
+    if (seen[k] && !texts[k]) { texts[k] = textOf(m); changed = true; }
+  }
+  if (changed) save('gt.msgText', texts);
+}
 export function pickMsg(id, list, { at = Date.now(), commit = true } = {}) {
   if (!list?.length) return null;
   const rar = rarities();
@@ -80,6 +92,7 @@ export function pickMsg(id, list, { at = Date.now(), commit = true } = {}) {
   const x = cand[i];
   if (commit) {
     seen[x.k] = [at, (seen[x.k]?.[1] || 0) + 1];
+    if (!texts[x.k]) { texts[x.k] = textOf(x.m); save('gt.msgText', texts); }
     if (x.t === 'c') {
       const keep = Math.floor(items.filter((y) => y.t === 'c').length * 0.6);
       recent[id] = [...(recent[id] || []).filter((k) => k !== x.k), x.k].slice(-keep);

@@ -5,7 +5,7 @@ import { logAnswer, touch as touchActivity, activity, dayTotals, pastDays, actDa
 seedFromAnki();
 import { FW_MODES } from './fw.js';
 import { noteAnswer, groups as confuseGroups, backlog as confuseBacklog, confuseModes, CLEAR_RUN } from './confuse.js';
-import { cheerRules, ding, paceDing, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists, readMs, seenInfo, rarityOf, RARITY, pack as cheerPack } from './cheer/cheer.js';
+import { cheerRules, ding, paceDing, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists, readMs, seenInfo, rarityOf, RARITY, msgKey, rememberSeen, seenTexts, packReady, pack as cheerPack } from './cheer/cheer.js';
 import { canNotify, canRecognize, recognize, onListen, stopRecognize, canWidget, widgetUpdate, isApp, canPortrait, setPortrait, appVersion, checkUpdate, canSelfInstall, installUpdate } from './native.js';
 import { reschedule, notifyPrefs, notifyPermission, testNotify, notifyPack, hookTaps } from './notify/notify.js';
 
@@ -1754,7 +1754,7 @@ async function offlineStatus() {
 
 const fmtGap = s => (s === 0 ? 'без ограничения' : `раз в ${s < 60 ? `${s} с` : `${Math.floor(s / 60)} мин${s % 60 ? ` ${s % 60} с` : ''}`}`);
 
-const IO_KEYS = ['gt.settings', 'gt.modeSettings', 'gt.opts', 'gt.stats', 'gt.items', 'gt.days', 'gt.cheer', 'gt.usedMsg', 'gt.progHist', 'gt.msgSeen', 'gt.optsFold', 'gt.refFull', 'gt.activity', 'gt.confuse'];
+const IO_KEYS = ['gt.settings', 'gt.modeSettings', 'gt.opts', 'gt.stats', 'gt.items', 'gt.days', 'gt.cheer', 'gt.usedMsg', 'gt.progHist', 'gt.msgSeen', 'gt.optsFold', 'gt.refFull', 'gt.activity', 'gt.confuse', 'gt.msgText'];
 function snapshot() {
   const data = {};
   for (const k of IO_KEYS) { const v = load(k, null); if (v !== null) data[k] = v; }
@@ -1815,6 +1815,9 @@ async function importData(text, overrideSettings) {
     for (const [k, v] of Object.entries(inc['gt.msgSeen'])) { const o = m[k]; m[k] = o ? [Math.max(o[0], v[0]), Math.max(o[1], v[1])] : v; }
     next['gt.msgSeen'] = m;
   }
+  if (isObj(inc['gt.msgText'])) {
+    next['gt.msgText'] = { ...inc['gt.msgText'], ...(cur['gt.msgText'] || {}) };
+  }
   if (inc['gt.optsFold']) next['gt.optsFold'] = { ...inc['gt.optsFold'], ...(cur['gt.optsFold'] || {}) };
   if (inc['gt.usedMsg'] && !cur['gt.usedMsg']) next['gt.usedMsg'] = inc['gt.usedMsg'];
   for (const [k, v] of Object.entries(next)) save(k, v);
@@ -1842,6 +1845,10 @@ function hallHtml() {
     ['🔔 Напоминания: норма не сделана', np.todo],
     ['🔔 Напоминания: всё сделано', np.done],
   ].filter(([, l]) => l?.length);
+  rememberSeen(groups.map(([, l]) => l));
+  const known = new Set(groups.flatMap(([, l]) => l.map(msgKey)));
+  const gone = Object.entries(seenTexts()).filter(([k]) => !known.has(k) && seenInfo({ k })).map(([k, m]) => ({ ...m, k }));
+  if (gone.length && cp.praise && np.todo) groups.push(['📦 Из отключённых тем', gone]);
   const ORDER = { e: 0, r: 1, c: 2 };
   const text = m => {
     if (typeof m === 'string') return `<b>${esc(m.replaceAll('{n}', 'N'))}</b>`;
@@ -2170,6 +2177,7 @@ window.addEventListener('hashchange', () => {
   render();
 });
 ensureBuiltin();
+packReady.then(() => rememberSeen([...allLists(cheerPack()), ...allLists(notifyPack())]));
 render();
 if (!localStorage.getItem('gt.tour') && !Object.keys(days).length && !Object.keys(stats).length) setTimeout(() => showTour(), 400);
 if (canNotify() && notifyPrefs().on && !localStorage.getItem('gt.notifyAsked')) {
