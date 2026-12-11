@@ -64,6 +64,7 @@ function others(w, n, keyFn, extra = () => true, pool = FW_WORDS) {
   return out;
 }
 
+const ruHid = ru => `<details class="ruhid"><summary>Перевод</summary><p class="hint">${esc(ru)}</p></details>`;
 const trBox = tr => `<div class="tro">${esc(tr)}</div>`;
 const exHtml = (e, withRu = true) => `<div class="exl" ${sayAttr(plain(e[0]))}><span class="greek">${hl(e[0])}</span> 🔊<br><small>${esc(e[1])}</small>${withRu ? `<br><span>${esc(e[2])}</span>` : ''}</div>`;
 const noteHtml = w => (w.note ? `<p class="fwnote">${esc(w.note)}</p>` : '');
@@ -282,7 +283,7 @@ export const FW_MODES = [
       const opts = shuffle([w, ...others(w, 3, x => lc(x.el), undefined, wordPool(o))]);
       return {
         key: w.id,
-        prompt: `<p class="sent greek big2">${gap(e[0])}</p><p class="hint">${esc(e[2])}</p>`,
+        prompt: `<p class="sent greek big2">${gap(e[0])}</p>${ruHid(e[2])}`,
         choices: opts.map(x => ({ label: first ? capLike(x.el, 'A') : x.el, ok: x === w, greek: true, key: x.id, whom: `${x.el} (${x.tr}) — это «${x.ru}»` })),
         answer: `${w.el} — ${w.ru}`, accept: synEls(w), greek: w.tr, html: wordFb(w, e),
         sayAfter: plain(e[0]),
