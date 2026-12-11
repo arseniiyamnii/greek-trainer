@@ -431,3 +431,4 @@ a.overall:active { transform: scale(.99); }
 .confuse { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--surface); border: 1px solid var(--bad); font-size: 15px; text-align: left; } .confuse > b { display: block; margin-bottom: 4px; } .confuse > div { padding: 2px 0; } .confuse small { opacity: .6; } .stanki .confuse { margin: 6px 0; }
 .ruhid { margin-top: 8px; }
 .ruhid summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+.h2add { margin-left: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; font-size: 16px; letter-spacing: 0; color: var(--accent); }

@@ -1,6 +1,6 @@
 {
- "tag": "v2.0",
- "url": "https://github.com/arseniiyamnii/study-app/releases/download/v2.0/study-2.0.apk",
- "page": "https://github.com/arseniiyamnii/study-app/releases/tag/v2.0",
- "notes": "Обновление прямо из приложения (кнопка на главном экране), вертикальный экран в настройках, виджет считает до следующего огонька, фильтрованные колоды AnkiDroid в виджете."
+ "tag": "v2.1",
+ "url": "https://github.com/arseniiyamnii/study-app/releases/download/v2.1/study-2.1.apk",
+ "page": "https://github.com/arseniiyamnii/study-app/releases/tag/v2.1",
+ "notes": "Список учебных приложений «Учёба»: приложение открывает последнее приложение, кнопка в шапке ведёт к списку со сводкой дня. Прогресс сохраняется."
 }

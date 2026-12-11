@@ -878,7 +878,6 @@ function route() {
   const h = location.hash.replace(/^#\/?/, '').split('/');
   if ((h[0] === 'mode' || h[0] === 'ref') && MODES.some(m => m.id === h[1])) return { name: h[0], id: h[1] };
   if (h[0] === 'settings') return { name: 'settings', id: MODES.some(m => m.id === h[1]) ? h[1] : null };
-  if (h[0] === 'hub') return { name: 'hub' };
   if (h[0] === 'hall') return { name: 'hall' };
   if (h[0] === 'stats') return { name: 'stats' };
   if (h[0] === 'anki') return { name: 'anki', parts: h.slice(1) };
@@ -896,12 +895,10 @@ function render() {
   activeMode = r.id || null;
   $('#ver').textContent = r.name === 'home' ? `v${VERSION.n} · ${VERSION.date}` : `v${VERSION.n}`;
   $('#settingsBtn').href = r.id ? `#/settings/${r.id}` : '#/settings';
-  $('#settingsBtn').hidden = r.name === 'settings' || r.name === 'hub';
-  const switcher = r.name === 'home' || r.name === 'hub' || (r.name === 'anki' && r.parts.length === 1 && r.parts[0] !== 'new');
-  title.classList.toggle('switch', switcher && r.name !== 'hub');
+  $('#settingsBtn').hidden = r.name === 'settings';
+  title.classList.toggle('switch', r.name === 'home');
   document.onkeydown = null;
   if (r.name === 'mode') renderMode(MODES.find(m => m.id === r.id));
-  else if (r.name === 'hub') renderHub();
   else if (r.name === 'anki') renderAnkiRoute(r.parts);
   else if (r.name === 'ref') renderRef(MODES.find(m => m.id === r.id));
   else if (r.name === 'settings') renderSettings(r.id);
@@ -952,23 +949,10 @@ const ankiCnt = a => a.counts ? `<i><span class="new">${a.counts.new}</span> · 
 const ankiKind = a => (a.kind === 'ankidroid' ? 'AnkiDroid' : a.builtin ? 'Встроенная колода' : a.kind === 'local' ? 'Из файла' : a.user || '');
 function homeAnkiHtml() {
   const accs = ankiAccounts();
-  return `<section id="homeAnki"><h2>Anki</h2><div class="tiles">
+  return `<section id="homeAnki"><h2>Anki <a class="h2add" href="#/anki/new" aria-label="Подключить колоду">＋</a></h2><div class="tiles">
     ${accs.map(a => `<a class="tile" href="#/anki/${a.id}"><b>🗂 ${esc(a.name)}</b><span>${esc(ankiKind(a))}</span>${ankiCnt(a)}</a>`).join('')}
     ${accs.length ? '' : `<a class="tile add" href="#/anki/new"><b>＋ Подключить</b><span>Встроенная колода «Греческий разговорник» или колода из AnkiDroid</span><i>&nbsp;</i></a>`}
   </div></section>`;
-}
-
-function renderHub() {
-  title.textContent = 'Что учим';
-  const accs = ankiAccounts();
-  const cnt = ankiCnt;
-  view.innerHTML = `<section><h2>Тренажёры</h2><div class="tiles">
-      <a class="tile" href="#/"><b>🇬🇷 Греческий</b><span>Алфавит, числа, время, служебные слова</span><i>${overallPct()}</i></a>
-    </div></section>
-    <section><h2>Anki</h2><div class="tiles">
-      ${accs.map(a => `<a class="tile" href="#/anki/${a.id}"><b>🗂 ${esc(a.name)}</b><span>${esc(ankiKind(a))}</span>${cnt(a)}</a>`).join('')}
-      <a class="tile add" href="#/anki/new"><b>＋ Подключить</b><span>AnkiDroid на телефоне, файл .apkg/.colpkg или AnkiWeb</span><i>&nbsp;</i></a>
-    </div></section>`;
 }
 
 let ankiMod = null;
@@ -989,7 +973,8 @@ async function renderAnkiRoute(parts) {
   });
 }
 
-title.addEventListener('click', () => { if (title.classList.contains('switch')) location.hash = '#/hub'; });
+const hubUrl = () => `${localStorage.getItem('study.hub') || new URL('../study-app/', location.href).href}?home`;
+title.addEventListener('click', () => { if (title.classList.contains('switch')) { publishStatus(); location.href = hubUrl(); } });
 
 const FEEDBACK = 'https://github.com/arseniiyamnii/greek-trainer/issues/new';
 function feedbackUrl(kind, appVer) {
@@ -2185,10 +2170,6 @@ window.addEventListener('hashchange', () => {
   render();
 });
 ensureBuiltin();
-{
-  const hub = localStorage.getItem('study.hub'), b = $('#hubBtn');
-  if (hub && b) { b.href = `${hub}?home`; b.hidden = false; b.addEventListener('click', publishStatus); }
-}
 render();
 if (!localStorage.getItem('gt.tour') && !Object.keys(days).length && !Object.keys(stats).length) setTimeout(() => showTour(), 400);
 if (canNotify() && notifyPrefs().on && !localStorage.getItem('gt.notifyAsked')) {

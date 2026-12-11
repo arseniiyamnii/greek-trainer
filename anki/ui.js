@@ -140,7 +140,7 @@ export function render(parts, ctx) {
     return renderChoose();
   }
   const acc = account(id);
-  if (!acc) { ctx.view.innerHTML = '<p>Такого Anki-блока нет.</p><a class="btnlink" href="#/hub">К выбору</a>'; ctx.title('Anki'); return; }
+  if (!acc) { ctx.view.innerHTML = '<p>Такого Anki-блока нет.</p><a class="btnlink" href="#/">На главную</a>'; ctx.title('Anki'); return; }
   ctx.title(acc.name);
   ctx.settings(`#/anki/${acc.id}/settings`);
   if (acc.kind === 'ankidroid') {
@@ -769,7 +769,7 @@ async function renderSettings(acc) {
     await deleteAccountData(acc.id);
     saveAccounts(accounts().filter((a) => a.id !== acc.id));
     if (acc.builtin) localStorage.setItem(BUILTIN_OFF, '1');
-    location.replace('#/hub');
+    location.replace('#/');
   };
 }
 
@@ -1298,6 +1298,6 @@ async function renderDroidSettings(acc) {
     if (!confirm(`Убрать блок «${acc.name}»?`)) return;
     await deleteAccountData(acc.id).catch(() => {});
     saveAccounts(accounts().filter((a) => a.id !== acc.id));
-    location.replace('#/hub');
+    location.replace('#/');
   };
 }
