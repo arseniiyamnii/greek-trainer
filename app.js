@@ -5,7 +5,7 @@ import { logAnswer, touch as touchActivity, activity, dayTotals, pastDays, actDa
 seedFromAnki();
 import { FW_MODES } from './fw.js';
 import { noteAnswer, groups as confuseGroups, backlog as confuseBacklog, confuseModes, CLEAR_RUN } from './confuse.js';
-import { cheerRules, ding, paceDing, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists, readMs, seenInfo, rarityOf, RARITY, msgKey, rememberSeen, seenTexts, packReady, pack as cheerPack } from './cheer/cheer.js';
+import { cheerRules, ding, paceDing, celebrateCard, pickCelebrate, bigFanfare, fanfare, soft, msgStats, allLists, readMs, seenInfo, rarityOf, RARITY, msgKey, rememberSeen, seenTexts, packReady, topicOn, pack as cheerPack } from './cheer/cheer.js';
 import { canNotify, canRecognize, recognize, onListen, stopRecognize, canWidget, widgetUpdate, isApp, canPortrait, setPortrait, appVersion, checkUpdate, canSelfInstall, installUpdate } from './native.js';
 import { reschedule, notifyPrefs, notifyPermission, testNotify, notifyPack, hookTaps } from './notify/notify.js';
 
@@ -879,6 +879,7 @@ function route() {
   if ((h[0] === 'mode' || h[0] === 'ref') && MODES.some(m => m.id === h[1])) return { name: h[0], id: h[1] };
   if (h[0] === 'settings') return { name: 'settings', id: MODES.some(m => m.id === h[1]) ? h[1] : null };
   if (h[0] === 'hall') return { name: 'hall' };
+  if (h[0] === 'cards') return { name: 'cards' };
   if (h[0] === 'stats') return { name: 'stats' };
   if (h[0] === 'anki') return { name: 'anki', parts: h.slice(1) };
   return { name: 'home' };
@@ -903,6 +904,7 @@ function render() {
   else if (r.name === 'ref') renderRef(MODES.find(m => m.id === r.id));
   else if (r.name === 'settings') renderSettings(r.id);
   else if (r.name === 'hall') renderHall();
+  else if (r.name === 'cards') renderCards();
   else if (r.name === 'stats') renderStats();
   else renderHome();
   window.scrollTo(0, 0);
@@ -1827,7 +1829,46 @@ async function importData(text, overrideSettings) {
 function collectionHtml() {
   const st = msgStats([...allLists(), ...allLists(notifyPack())]);
   const row = (k, label) => (st[k] ? `${label}: <b>${st[k].seen} из ${st[k].total}</b>` : '');
-  return `<p class="hint collection">Коллекция фраз: ${[row('c', 'обычные'), row('r', '✨ редкие'), row('e', '💎 легендарные')].filter(Boolean).join(' · ')}<br>Обычные крутятся постоянно, редкие выпадают раз в пару дней, легендарные — раз в одну-две недели.</p><a class="wide btnlink" href="#/hall">🏛 Зал фраз</a>`;
+  return `<p class="hint collection">Коллекция фраз: ${[row('c', 'обычные'), row('r', '✨ редкие'), row('e', '💎 легендарные')].filter(Boolean).join(' · ')}<br>Обычные крутятся постоянно, редкие выпадают раз в пару дней, легендарные — раз в одну-две недели.</p><a class="wide btnlink" href="#/hall">🏛 Зал фраз</a><a class="wide btnlink" href="#/cards">🃏 Выбор карточек</a>`;
+}
+
+function renderCards() {
+  title.textContent = 'Выбор карточек';
+  const cp = cheerPack() || {}, np = notifyPack() || {};
+  const names = { ...(np.topics || {}), ...(cp.topics || {}) };
+  const count = {};
+  for (const m of [...allLists(cp), ...allLists(np)].flat()) for (const t of m?.t || []) count[t] = (count[t] || 0) + 1;
+  const paths = Object.keys(names);
+  const roots = paths.filter(p => !p.includes('/'));
+  const kids = r => paths.filter(p => p.startsWith(`${r}/`));
+  const off = () => settings.topicsOff || [];
+  const n = k => `${k} ${plural(k, 'карточка', 'карточки', 'карточек')}`;
+  const draw = () => {
+    const o = off();
+    view.innerHTML = `<p class="hint">Какие таблички и напоминания показывать. Выключенные не выпадают, но уже открытые остаются в зале фраз. Карточка с двумя темами, например аниме и греческий, выпадает, только если включены обе.</p>
+      ${roots.map(r => {
+        const ks = kids(r);
+        if (!ks.length) return `<section class="cards"><label class="row"><input type="checkbox" data-t="${esc(r)}" ${topicOn(r, o) ? 'checked' : ''}> <b>${esc(names[r])}</b> <small>${n(count[r] || 0)}</small></label></section>`;
+        const on = ks.filter(k => topicOn(k, o)).length;
+        return `<section class="cards"><label class="row"><input type="checkbox" data-g="${esc(r)}" ${on === ks.length ? 'checked' : ''} ${on && on < ks.length ? 'data-mixed' : ''}> <b>${esc(names[r])}</b></label>
+          ${ks.map(k => `<label class="row sub"><input type="checkbox" data-t="${esc(k)}" ${topicOn(k, o) ? 'checked' : ''}> ${esc(names[k])} <small>${n(count[k] || 0)}</small></label>`).join('')}</section>`;
+      }).join('')}`;
+    view.querySelectorAll('[data-mixed]').forEach(x => { x.indeterminate = true; });
+  };
+  const set = (list, on) => {
+    const cur = new Set(off());
+    for (const t of list) { if (on) cur.delete(t); else cur.add(t); }
+    settings.topicsOff = [...cur];
+    save('gt.settings', settings);
+    draw();
+    progressChanged();
+  };
+  view.onchange = e => {
+    const x = e.target;
+    if (x.dataset.g) set(kids(x.dataset.g), x.checked);
+    else if (x.dataset.t) set([x.dataset.t], x.checked);
+  };
+  draw();
 }
 
 function renderHall() {

@@ -58,6 +58,9 @@ export const msgKey = (m) => {
   return (h >>> 0).toString(36);
 };
 
+const topicsOff = () => load('gt.settings', {}).topicsOff || [];
+export const topicOn = (path, off = topicsOff()) => !off.some((o) => path === o || path.startsWith(`${o}/`));
+export const msgOn = (m, off = topicsOff()) => !Array.isArray(m?.t) || m.t.every((t) => topicOn(t, off));
 const seen = load('gt.msgSeen', {});
 const recent = load('gt.msgRecent', {});
 const texts = load('gt.msgText', {});
@@ -73,6 +76,9 @@ export function rememberSeen(lists) {
 }
 export function pickMsg(id, list, { at = Date.now(), commit = true } = {}) {
   if (!list?.length) return null;
+  const off = topicsOff();
+  list = list.filter((m) => msgOn(m, off));
+  if (!list.length) return null;
   const rar = rarities();
   const items = list.map((m) => ({ m, k: msgKey(m), t: rarityOf(m) }));
   const rec = new Set(recent[id] || []);
@@ -137,8 +143,10 @@ export function streakMsg(run) {
   const p = current || {};
   const own = p.streakN?.[run];
   const wrap = (m) => (typeof m === 'string' ? { ru: m } : m);
-  if (own?.length && Math.random() < 0.75) return wrap(pickMsg(`n${run}`, own));
-  if (p.streakAny?.length && Math.random() < 0.5) { const m = wrap(pickMsg('nany', p.streakAny)); return { ...m, ru: m.ru.replaceAll('{n}', run), _k: msgKey(m) }; }
+  const a = own?.length && Math.random() < 0.75 && pickMsg(`n${run}`, own);
+  if (a) return wrap(a);
+  const b = p.streakAny?.length && Math.random() < 0.5 && pickMsg('nany', p.streakAny);
+  if (b) { const m = wrap(b); return { ...m, ru: m.ru.replaceAll('{n}', run), _k: msgKey(m) }; }
   return pickMsg('streak', p.streak) || { ru: `${run} подряд! 🏆` };
 }
 
@@ -249,7 +257,8 @@ export function celebrateCard(c, { num, numLabel, small, cfg = settings(), sound
   setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 500); }, readMs([c.title, c.gr, c.tr, numLabel, small], cfg.toastMul * freqMul(c, cfg.toastFreq ?? 1), { base: 3000, min: 5000, max: 30000 }));
   if (sound) bigFanfare();
 }
-export const pickCelebrate = (kind = 'celebrate') => pickMsg(kind, current?.[kind]);
+const CELEBRATE_DEFAULT = { celebrate: { icon: '🔥', title: 'Цель дня выполнена!' }, deckDone: { icon: '🏆', title: 'Колода на сегодня пройдена!' } };
+export const pickCelebrate = (kind = 'celebrate') => pickMsg(kind, current?.[kind]) || (current ? CELEBRATE_DEFAULT[kind] : null);
 
 export const cheerNext = (cfg = settings()) => { const n = cfg.cheerEvery; return Math.max(1, rnd(n - 1, n + 1)); };
 

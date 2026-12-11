@@ -432,3 +432,7 @@ a.overall:active { transform: scale(.99); }
 .ruhid { margin-top: 8px; }
 .ruhid summary { cursor: pointer; color: var(--muted); font-size: 14px; }
 .h2add { margin-left: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; font-size: 16px; letter-spacing: 0; color: var(--accent); }
+.cards { margin: 14px 0; }
+.cards .row { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.cards .row.sub { padding-left: 28px; }
+.cards small { color: var(--muted); margin-left: auto; }

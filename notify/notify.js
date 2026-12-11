@@ -1,5 +1,5 @@
 import { canNotify, notifier } from '../native.js';
-import { pickMsg, rarityOf } from '../cheer/cheer.js';
+import { pickMsg, rarityOf, msgOn } from '../cheer/cheer.js';
 
 const PACK_URL = new URL('./pack.json', import.meta.url).href;
 const PACK_KEY = 'gt.notify.pack';
@@ -43,11 +43,12 @@ export async function notifyPermission(ask = false) {
 }
 
 const SLOTS_KEY = 'gt.notify.slots';
+const NOTIFY_DEFAULT = { todo: { title: 'Напоминалка 🔔', body: 'Норма дня ещё не сделана.' }, done: { title: 'Норма сделана ✅', body: 'Можно отдыхать или сделать ещё круг.' } };
 function slotMsg(slots, key, kind, list, at) {
   const old = slots[key];
   const cur = old && list?.find((m) => m.title === old.title && m.body === old.body);
-  if (cur) return cur;
-  const m = pickMsg(kind === 'done' ? 'notifyDone' : 'notifyTodo', list, { at });
+  if (cur && msgOn(cur)) return cur;
+  const m = pickMsg(kind === 'done' ? 'notifyDone' : 'notifyTodo', list, { at }) || (list?.length ? NOTIFY_DEFAULT[kind] : null);
   if (m) slots[key] = m;
   return m;
 }
